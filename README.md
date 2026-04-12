@@ -1,6 +1,6 @@
 # Factory Productivity Dashboard
 
-> AI-powered worker productivity monitoring — Full-stack web application built on FastAPI + React + SQLite.
+> AI-powered worker productivity monitoring — Full-stack web application built on Flask + React + SQLite.
 
 ---
 
@@ -20,10 +20,16 @@ docker-compose up --build
 | Service   | URL                          |
 |-----------|------------------------------|
 | Dashboard | http://localhost:3000        |
-| API docs  | http://localhost:8000/docs   |
 | Health    | http://localhost:8000/health |
 
 The database is **automatically seeded** with 3 days of synthetic data on first run. The dashboard loads with meaningful metrics immediately.
+
+### Live Demo
+
+| | URL |
+|---|---|
+| **Frontend** | https://factory-frontend.onrender.com |
+| **Backend** | https://factory-dashboard-p63g.onrender.com |
 
 ### Reseed without touching code
 
@@ -52,7 +58,7 @@ curl -X POST http://localhost:8000/seed \
                       │ HTTP POST /events  (or /events/batch)
                       ▼
 ┌──────────────────────────────────────────────────────────────┐
-│  Backend  (FastAPI / Python)                                 │
+│  Backend  (Flask / Python)                                   │
 │  ┌────────────┐  ┌─────────────────┐  ┌──────────────────┐  │
 │  │  Ingest    │  │  Metrics Engine │  │  Seed / Admin    │  │
 │  │  POST /    │  │  GET /metrics/* │  │  POST /seed      │  │
@@ -257,13 +263,13 @@ Use MLflow or W&B to track experiments. Store model artifacts in S3 with version
 ### Q4: Scaling — 5 Cameras → 100+ Cameras → Multi-Site
 
 #### 5 cameras (current)
-- Single FastAPI instance + SQLite is sufficient.
+- Single Flask instance + SQLite is sufficient.
 - Handles ~100 events/sec easily.
 
 #### 100+ cameras (single site)
 - **Replace SQLite with PostgreSQL** (or TimescaleDB for time-series optimization). TimescaleDB's hypertables partition `events` by time automatically, keeping query performance flat as data grows.
 - **Add a message queue** (Kafka or AWS Kinesis) between cameras and the API. Cameras publish to a topic; the backend consumes and batch-inserts. This decouples ingest rate from DB write speed and provides durability.
-- **Horizontally scale the API** behind a load balancer (3–5 replicas). FastAPI is stateless so this is straightforward.
+- **Horizontally scale the API** behind a load balancer (3–5 replicas). Flask is stateless so this is straightforward.
 - **Add a Redis cache** for `/metrics/factory` and `/metrics/workers` — recompute on a 60-second TTL instead of on every request.
 - **Background metric computation** — move heavy aggregations to a Celery worker that pre-computes and stores results in a `metrics_cache` table. API reads from cache, not raw events.
 
@@ -302,7 +308,7 @@ Factory A (Chennai)          Factory B (Pune)
 cd backend
 python -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
-DB_PATH=./factory.db uvicorn main:app --reload --port 8000
+DB_PATH=./factory.db python main.py
 
 # Frontend (separate terminal)
 cd frontend
@@ -317,9 +323,9 @@ REACT_APP_API_URL=http://localhost:8000 npm start
 ```
 factory-dashboard/
 ├── backend/
-│   ├── main.py          ← FastAPI routes
+│   ├── main.py          ← Flask routes
 │   ├── database.py      ← SQLite init + seeder
-│   ├── models.py        ← Pydantic models
+│   ├── models.py        ← Input validation models (dataclass)
 │   ├── crud.py          ← Metric computation
 │   ├── requirements.txt
 │   └── Dockerfile
