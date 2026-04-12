@@ -28,7 +28,7 @@ The database is **automatically seeded** with 3 days of synthetic data on first 
 
 | | URL |
 |---|---|
-| **Frontend** | https://factory-frontend.onrender.com |
+| **Frontend** | https://factory-dashboard-1.onrender.com |
 | **Backend** | https://factory-dashboard-p63g.onrender.com |
 
 ### Reseed without touching code
