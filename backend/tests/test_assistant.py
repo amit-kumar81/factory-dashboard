@@ -1,12 +1,18 @@
-"""The real Anthropic SDK runs here against a scripted server, so nothing is sent or billed."""
+"""The real Claude and Groq SDKs run here against a scripted server, so nothing is sent or billed.
+
+Tests that use `ask` run once for each service.
+"""
 import json
 
 import anthropic
+import groq
+import httpx
 import httpx2
 import pytest
 
 import assistant
 import database as db
+from ai_models import ClaudeModel, GroqModel, from_environment
 from limits import MemoryLimiter
 from main import create_app
 
@@ -17,9 +23,9 @@ class ScriptedClaude:
     def __init__(self, *replies):
         self.replies = list(replies)
         self.requests = []
-        self.client = anthropic.Anthropic(
+        self.model = ClaudeModel(anthropic.Anthropic(
             api_key="not-a-real-key", max_retries=0,
-            http_client=anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(self.handle)))
+            http_client=anthropic.DefaultHttpxClient(transport=httpx2.MockTransport(self.handle))))
 
     def handle(self, request):
         self.requests.append(json.loads(request.content))
@@ -33,6 +39,56 @@ class ScriptedClaude:
             "content": content, "stop_reason": stop_reason, "stop_sequence": None,
             "usage": {"input_tokens": 10, "output_tokens": 5}})
 
+    def results(self):
+        """The tool results in the second request, as (call id, text, marked as failed)."""
+        return [(x["tool_use_id"], x["content"], x.get("is_error", False))
+                for x in self.requests[1]["messages"][-1]["content"]]
+
+    def conversation(self):
+        return self.requests[0]["messages"]
+
+
+class ScriptedGroq(ScriptedClaude):
+    """Takes the same scripted replies and sends them in Groq's format."""
+
+    FINISH = {"end_turn": "stop", "tool_use": "tool_calls", "max_tokens": "length"}
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.requests = []
+        self.model = GroqModel(groq.Groq(
+            api_key="not-a-real-key", max_retries=0,
+            http_client=httpx.Client(transport=httpx.MockTransport(self.handle))))
+
+    def handle(self, request):
+        self.requests.append(json.loads(request.content))
+        reply = self.replies.pop(0)
+        if isinstance(reply, int):
+            return httpx.Response(reply, json={"error": {"message": "internal detail"}})
+        stop_reason, content = reply
+        message = {"role": "assistant", "reasoning": "thinking",
+                   "content": "".join(b["text"] for b in content if b["type"] == "text") or None}
+        calls = [{"id": b["id"], "type": "function", "function": {
+                     "name": b["name"],
+                     "arguments": b["input"] if isinstance(b["input"], str) else json.dumps(b["input"])}}
+                 for b in content if b["type"] == "tool_use"]
+        if calls:
+            message["tool_calls"] = calls
+        return httpx.Response(200, json={
+            "id": "chat_test", "object": "chat.completion", "created": 0, "model": "test",
+            "choices": [{"index": 0, "message": message, "logprobs": None,
+                         "finish_reason": self.FINISH[stop_reason]}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}})
+
+    def results(self):
+        return [(m["tool_call_id"], m["content"], m["content"].startswith("Error: "))
+                for m in self.requests[1]["messages"] if m["role"] == "tool"]
+
+    def conversation(self):
+        system, *rest = self.requests[0]["messages"]
+        assert system["role"] == "system"
+        return rest
+
 
 def text(value):
     return "end_turn", [{"type": "text", "text": value}]
@@ -43,40 +99,40 @@ def call(*calls):
                         for i, (name, args) in enumerate(calls)]
 
 
-@pytest.fixture
-def ask(tmp_path):
+@pytest.fixture(params=[ScriptedClaude, ScriptedGroq])
+def ask(tmp_path, request):
     """Ask one question of an app whose model gives the scripted replies."""
     def run(*replies, body=None):
-        claude = ScriptedClaude(*replies)
-        app = create_app(f"sqlite:///{tmp_path / 'ai.db'}", ai_client=claude.client).test_client()
+        ai = request.param(*replies)
+        app = create_app(f"sqlite:///{tmp_path / 'ai.db'}", ai_model=ai.model).test_client()
         body = body or {"messages": [{"role": "user", "content": "How are we doing?"}]}
-        return app.post("/assistant/ask", json=body), claude, app
+        return app.post("/assistant/ask", json=body), ai, app
     return run
 
 
 def test_the_model_gets_the_same_figures_as_the_dashboard(ask):
-    r, claude, app = ask(call(("get_worker_metrics", {}), ("get_factory_metrics", {})), text("Fine."))
+    r, ai, app = ask(call(("get_worker_metrics", {}), ("get_factory_metrics", {})), text("Fine."))
     assert r.status_code == 200
     assert r.json == {"answer": "Fine.", "tools": [
         {"name": "get_worker_metrics", "input": {}}, {"name": "get_factory_metrics", "input": {}}]}
 
     # Both results go back together, matched to the calls.
-    results = claude.requests[1]["messages"][-1]["content"]
-    assert [x["tool_use_id"] for x in results] == ["toolu_0", "toolu_1"]
-    assert json.loads(results[0]["content"]) == app.get("/metrics/workers").json
+    results = ai.results()
+    assert [call_id for call_id, _, _ in results] == ["toolu_0", "toolu_1"]
+    assert json.loads(results[0][1]) == app.get("/metrics/workers").json
     factory = app.get("/metrics/factory").json
-    assert json.loads(results[1]["content"])["total_production_count"] == factory["total_production_count"]
+    assert json.loads(results[1][1])["total_production_count"] == factory["total_production_count"]
 
 
 def test_daily_figures_add_up_to_the_total(ask):
-    r, claude, app = ask(call(("get_daily_metrics", {})), text("Three days."))
-    days = json.loads(claude.requests[1]["messages"][-1]["content"][0]["content"])
+    r, ai, app = ask(call(("get_daily_metrics", {})), text("Three days."))
+    days = json.loads(ai.results()[0][1])
     assert len(days) >= 3
     total = app.get("/metrics/factory").json["total_production_count"]
     assert sum(d["total_production_count"] for d in days) == total
 
-    r, claude, _ = ask(call(("get_factory_metrics", {"day": days[0]["day"]})), text("One day."))
-    one = json.loads(claude.requests[1]["messages"][-1]["content"][0]["content"])
+    r, ai, _ = ask(call(("get_factory_metrics", {"day": days[0]["day"]})), text("One day."))
+    one = json.loads(ai.results()[0][1])
     assert one["total_production_count"] == days[0]["total_production_count"]
 
 
@@ -85,13 +141,13 @@ def test_daily_figures_add_up_to_the_total(ask):
     ("get_factory_metrics", {"day": "1999-01-01"}), ("drop_tables", {}),
 ])
 def test_a_bad_tool_call_is_reported_to_the_model(ask, name, args):
-    r, claude, _ = ask(call((name, args)), text("Sorry, no data for that."))
+    r, ai, _ = ask(call((name, args)), text("Sorry, no data for that."))
     assert r.status_code == 200
-    assert claude.requests[1]["messages"][-1]["content"][0]["is_error"] is True
+    assert ai.results()[0][2]
 
 
 @pytest.mark.parametrize("reply", [
-    429, 500, 401, ("refusal", []), ("max_tokens", [{"type": "text", "text": "The to"}]),
+    429, 500, 401, ("max_tokens", [{"type": "text", "text": "The to"}]),
     ("end_turn", []),
 ])
 def test_model_failures_become_a_clean_error(ask, reply):
@@ -100,10 +156,45 @@ def test_model_failures_become_a_clean_error(ask, reply):
     assert r.json["error"] and "internal detail" not in r.json["error"]
 
 
+def test_claude_declining_is_a_clean_error():
+    with pytest.raises(assistant.AssistantError, match="declined"):
+        ScriptedClaude(("refusal", [])).model.reply("", [], [Q])
+
+
+@pytest.mark.parametrize("arguments", ["{not json", "[1]", '"x"'])
+def test_unreadable_groq_arguments_are_reported_to_the_model(tmp_path, arguments):
+    ai = ScriptedGroq(call(("get_factory_metrics", arguments)), text("Sorry."))
+    app = create_app(f"sqlite:///{tmp_path / 'ai.db'}", ai_model=ai.model).test_client()
+    assert app.post("/assistant/ask", json={"messages": [Q]}).status_code == 200
+    assert ai.results()[0][2]
+
+
+def test_groq_gets_its_own_tool_call_back():
+    ai = ScriptedGroq(call(("get_factory_metrics", {})))
+    message = ai.model.reply("", assistant.TOOLS, [Q]).message
+    assert set(message) == {"role", "reasoning", "tool_calls"}
+    assert message["tool_calls"][0]["id"] == "toolu_0"
+
+
+@pytest.mark.parametrize("env,kind,name", [
+    ({}, type(None), None),
+    ({"GROQ_API_KEY": "x"}, GroqModel, "openai/gpt-oss-120b"),
+    ({"ANTHROPIC_API_KEY": "x"}, ClaudeModel, "claude-haiku-5-5"),
+    ({"ANTHROPIC_API_KEY": "x", "GROQ_API_KEY": "x"}, ClaudeModel, "claude-haiku-5-5"),
+    ({"GROQ_API_KEY": "x", "ASSISTANT_MODEL": "other"}, GroqModel, "other"),
+    ({"GROQ_API_KEY": "", "ANTHROPIC_API_KEY": ""}, type(None), None),
+])
+def test_the_key_decides_which_service_is_used(monkeypatch, env, kind, name):
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    model = from_environment()
+    assert isinstance(model, kind) and getattr(model, "name", None) == name
+
+
 def test_the_model_cannot_loop_forever(ask):
-    r, claude, _ = ask(*[call(("get_factory_metrics", {}))] * 20)
+    r, ai, _ = ask(*[call(("get_factory_metrics", {}))] * 20)
     assert r.status_code == 502
-    assert len(claude.requests) == assistant.MAX_ROUNDS
+    assert len(ai.requests) == assistant.MAX_ROUNDS
 
 
 Q = {"role": "user", "content": "Who is fastest?"}
@@ -116,30 +207,30 @@ A = {"role": "assistant", "content": "Priya Nair (W2)."}
     [Q, A] * 6 + [Q],
 ])
 def test_bad_conversations_are_rejected_before_the_model_is_called(ask, messages):
-    r, claude, _ = ask(body={"messages": messages})
+    r, ai, _ = ask(body={"messages": messages})
     assert r.status_code == 400
-    assert claude.requests == []
+    assert ai.requests == []
 
 
 def test_follow_up_questions_keep_the_conversation(ask):
-    r, claude, _ = ask(text("She made 100 units."), body={"messages": [Q, A, Q]})
+    r, ai, _ = ask(text("She made 100 units."), body={"messages": [Q, A, Q]})
     assert r.status_code == 200
-    assert claude.requests[0]["messages"] == [Q, A, Q]
+    assert ai.conversation() == [Q, A, Q]
 
 
 def test_daily_question_limit(tmp_path, monkeypatch):
     monkeypatch.setenv("QUESTIONS_PER_DAY", "2")
-    claude = ScriptedClaude(text("1"), text("2"), text("3"))
-    app = create_app(f"sqlite:///{tmp_path / 'ai.db'}", ai_client=claude.client).test_client()
+    ai = ScriptedClaude(text("1"), text("2"), text("3"))
+    app = create_app(f"sqlite:///{tmp_path / 'ai.db'}", ai_model=ai.model).test_client()
     codes = [app.post("/assistant/ask", json={"messages": [Q]}).status_code for _ in range(3)]
     assert codes == [200, 200, 429]
-    assert len(claude.requests) == 2
+    assert len(ai.requests) == 2
 
 
 def test_one_visitor_cannot_use_up_the_day(tmp_path, monkeypatch):
     monkeypatch.setattr("main.MemoryLimiter", lambda: MemoryLimiter(clock=lambda: 0))
-    claude = ScriptedClaude(*[text("ok")] * 11)
-    app = create_app(f"sqlite:///{tmp_path / 'ai.db'}", ai_client=claude.client).test_client()
+    ai = ScriptedClaude(*[text("ok")] * 11)
+    app = create_app(f"sqlite:///{tmp_path / 'ai.db'}", ai_model=ai.model).test_client()
 
     def status(address):
         return app.post("/assistant/ask", json={"messages": [Q]},

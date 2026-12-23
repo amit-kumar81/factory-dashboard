@@ -4,11 +4,11 @@ import os
 from datetime import datetime, timezone
 from functools import wraps
 
-import anthropic
 from flask import Flask, Response, jsonify, request
 from flask.json.provider import DefaultJSONProvider
 from flask_cors import CORS
 
+import ai_models
 import assistant
 import database as db
 import ingest
@@ -37,7 +37,7 @@ def error(message, status):
     return jsonify({"error": message}), status
 
 
-def create_app(database_url=None, api_token=None, ai_client=None, redis_client=None):
+def create_app(database_url=None, api_token=None, ai_model=None, redis_client=None):
     app = Flask(__name__)
     app.json = IsoJSONProvider(app)
     app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024
@@ -47,9 +47,7 @@ def create_app(database_url=None, api_token=None, ai_client=None, redis_client=N
     if not api_token:
         logger.warning("API_TOKEN is not set, so writes are turned off")
 
-    if ai_client is None and os.getenv("ANTHROPIC_API_KEY"):
-        ai_client = anthropic.Anthropic(timeout=30, max_retries=1)
-    ai_model = os.getenv("ASSISTANT_MODEL") or assistant.DEFAULT_MODEL
+    ai_model = ai_model or ai_models.from_environment()
     questions_per_day = int(os.getenv("QUESTIONS_PER_DAY") or QUESTIONS_PER_DAY)
 
     if redis_client is None and os.getenv("REDIS_URL"):
@@ -174,11 +172,11 @@ def create_app(database_url=None, api_token=None, ai_client=None, redis_client=N
 
     @app.get("/assistant")
     def assistant_status():
-        return jsonify({"enabled": ai_client is not None})
+        return jsonify({"enabled": ai_model is not None})
 
     @app.post("/assistant/ask")
     def ask_assistant():
-        if ai_client is None:
+        if ai_model is None:
             return error("The assistant is not set up on this server", 503)
         try:
             messages = assistant.parse_messages(request.get_json(silent=True))
@@ -192,7 +190,7 @@ def create_app(database_url=None, api_token=None, ai_client=None, redis_client=N
         if not limiter.allow("questions", questions_per_day, 24 * 3600):
             return error("The assistant has reached today's question limit", 429)
         try:
-            reply = assistant.ask(ai_client, engine, messages, ai_model)
+            reply = assistant.ask(ai_model, engine, messages)
         except assistant.AssistantError as exc:
             return error(str(exc), 502)
         logger.info("Answered a question: %s tool calls, %s", len(reply["tools"]), reply["tokens"])

@@ -176,7 +176,7 @@ A detailed table of all 6 workers with every metric. You can type a name or work
 Same idea but for the 6 stations. Filter by name, ID, or station type. Shows occupancy time, utilization, units, and throughput.
 
 #### Tab 4 — Ask the Factory
-Type a question such as "Who was idle the longest?" and an AI model answers it. The model does not do the maths. It asks the backend for the same numbers the other tabs show, then puts them into words, and each answer lists what it looked up. This tab only works if the server has a Claude API key.
+Type a question such as "Who was idle the longest?" and an AI model answers it. The model does not do the maths. It asks the backend for the same numbers the other tabs show, then puts them into words, and each answer lists what it looked up. The model runs on Groq or on Claude, and this tab only works if the server has a key for one of them.
 
 #### Tab 5 — Event Ingestion
 This tab is for testing. It lets you:

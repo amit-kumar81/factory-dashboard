@@ -15,7 +15,8 @@ TOKEN = "test-token"
 @pytest.fixture(autouse=True)
 def no_real_ai(monkeypatch):
     """Tests must never call, or bill, the real AI service."""
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    for key in ("ANTHROPIC_API_KEY", "GROQ_API_KEY", "ASSISTANT_MODEL"):
+        monkeypatch.delenv(key, raising=False)
 
 
 @pytest.fixture

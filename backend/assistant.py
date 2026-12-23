@@ -7,14 +7,12 @@ import json
 import logging
 from datetime import date, timezone
 
-import anthropic
-
 import database as db
 import metrics
+from ai_models import UNFINISHED, AssistantError
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "claude-haiku-5-5"
 MAX_ROUNDS = 6  # model calls per question
 MAX_MESSAGES = 11  # 5 earlier exchanges plus the new question
 MAX_QUESTION_CHARS = 500
@@ -56,31 +54,27 @@ TOOLS = [
         "name": "get_factory_metrics",
         "description": "Totals and averages for the whole factory, and the first and last "
                        "event times. Use it to find out which dates have data.",
-        "input_schema": _schema(day=_DAY),
+        "parameters": _schema(day=_DAY),
     },
     {
         "name": "get_worker_metrics",
         "description": "Active, idle and absent minutes, utilization, units and units per hour "
                        "for every worker. Use it to look up, rank or compare workers.",
-        "input_schema": _schema(day=_DAY),
+        "parameters": _schema(day=_DAY),
     },
     {
         "name": "get_workstation_metrics",
         "description": "Occupied and observed minutes, utilization, units, throughput per hour "
                        "and number of workers for every workstation.",
-        "input_schema": _schema(day=_DAY),
+        "parameters": _schema(day=_DAY),
     },
     {
         "name": "get_daily_metrics",
         "description": "The factory totals for each day that has data. Use it for trends and "
                        "to compare days.",
-        "input_schema": _schema(),
+        "parameters": _schema(),
     },
 ]
-
-
-class AssistantError(Exception):
-    """The question could not be answered. The message is safe to show to the user."""
 
 
 def parse_messages(data):
@@ -139,64 +133,36 @@ def run_tool(conn, name, args):
     raise ValueError(f"Unknown tool: {name}")
 
 
-def _tool_result(engine, call):
-    result = {"type": "tool_result", "tool_use_id": call.id}
+def _run_call(engine, call):
+    """Returns the text for the model and whether the call failed."""
+    if call.error:
+        return call.error, True
     try:
         with engine.connect() as conn:
-            output = run_tool(conn, call.name, call.input)
+            return json.dumps(run_tool(conn, call.name, call.input), default=str), False
     except ValueError as exc:
-        return {**result, "content": str(exc), "is_error": True}
-    return {**result, "content": json.dumps(output, default=str)}
+        return str(exc), True
 
 
-def ask(client, engine, messages, model=DEFAULT_MODEL):
+def ask(model, engine, messages):
     """Answer the last message. Returns the answer, the tools used and the tokens spent."""
     messages = list(messages)
     system = f"{SYSTEM}\n\nToday is {db.utc_now().date()}."
     used, results = [], []
     tokens = {"input": 0, "output": 0}
     for _ in range(MAX_ROUNDS):
-        try:
-            response = client.messages.create(
-                model=model,
-                max_tokens=4000,  # includes the model's thinking
-                output_config={"effort": "low"},
-                cache_control={"type": "ephemeral"},
-                system=system,
-                tools=TOOLS,
-                messages=messages,
-            )
-        except anthropic.RateLimitError as exc:
-            logger.warning("Claude API rate limit: %s", exc)
-            raise AssistantError("The assistant is busy. Try again in a minute.") from exc
-        except anthropic.APIStatusError as exc:
-            logger.error("Claude API returned %s: %s", exc.status_code, exc)
-            raise AssistantError("The assistant is not available right now.") from exc
-        except anthropic.APIConnectionError as exc:
-            logger.error("Could not reach the Claude API: %s", exc)
-            raise AssistantError("The assistant is not available right now.") from exc
-
-        u = response.usage
-        tokens["input"] += (u.input_tokens + (u.cache_read_input_tokens or 0)
-                            + (u.cache_creation_input_tokens or 0))
-        tokens["output"] += u.output_tokens
-
-        if response.stop_reason == "end_turn":
-            answer = "".join(b.text for b in response.content if b.type == "text").strip()
+        reply = model.reply(system, TOOLS, messages)
+        tokens["input"] += reply.tokens_in
+        tokens["output"] += reply.tokens_out
+        if not reply.calls:
+            answer = reply.text.strip()
             if not answer:
                 raise AssistantError("The assistant gave no answer. Try rephrasing the question.")
             return {"answer": answer, "tools": used, "tool_results": results, "tokens": tokens}
-        if response.stop_reason == "refusal":
-            raise AssistantError("The assistant declined to answer that question.")
-        if response.stop_reason != "tool_use":
-            logger.error("Unexpected stop reason: %s", response.stop_reason)
-            raise AssistantError("The assistant could not finish its answer. Try a simpler question.")
 
-        calls = [b for b in response.content if b.type == "tool_use"]
-        outputs = [_tool_result(engine, call) for call in calls]
-        used += [{"name": call.name, "input": call.input} for call in calls]
-        results += [o["content"] for o in outputs]
-        messages += [{"role": "assistant", "content": response.content},
-                     {"role": "user", "content": outputs}]
+        outputs = [(call, *_run_call(engine, call)) for call in reply.calls]
+        used += [{"name": call.name, "input": call.input} for call in reply.calls]
+        results += [text for _, text, _ in outputs]
+        messages += [reply.message, *model.results(outputs)]
     logger.error("No answer after %s model calls", MAX_ROUNDS)
-    raise AssistantError("The assistant could not finish its answer. Try a simpler question.")
+    raise AssistantError(UNFINISHED)
