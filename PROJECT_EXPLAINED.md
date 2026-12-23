@@ -201,6 +201,12 @@ factory-dashboard/
 │   │
 │   ├── seed.py                  ← The "simulator" — makes the sample data
 │   │
+│   ├── ingest.py                ← The "front desk" — checks and stores events
+│   │
+│   ├── kafka_*.py               ← An optional "conveyor belt" for events. If the
+│   │                              database stops, events wait on it instead of
+│   │                              being lost. Runs in Docker only.
+│   │
 │   ├── models.py                ← The "security guard" — checks that every incoming
 │   │                              event is properly formatted before it gets stored
 │   │

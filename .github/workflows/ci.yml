@@ -46,6 +46,20 @@ jobs:
           TEST_DATABASE_URL: postgresql://factory:factory@localhost:5432/factory_test
           TEST_REDIS_URL: redis://localhost:6379/0
 
+  pipeline:
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_PROFILES: kafka
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d --build --wait --scale consumer=3 backend kafka consumer
+      - name: Every event arrives once, even when a consumer is killed
+        run: |
+          (sleep 8; docker kill "$(docker compose ps -q consumer | head -1)") &
+          docker compose run --rm consumer python kafka_loadtest.py
+      - if: failure()
+        run: docker compose logs --tail 100 consumer kafka
+
   frontend:
     runs-on: ubuntu-latest
     defaults:
