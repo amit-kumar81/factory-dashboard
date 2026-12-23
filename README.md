@@ -22,8 +22,8 @@ docker compose up --build
 Open http://localhost:3000. The first run fills the database with 3 days of simulated events.
 To add events or reseed from the Event Ingestion tab, enter the token `local-dev-token`.
 
-The Ask the Factory tab is optional. To turn it on, set `ANTHROPIC_API_KEY` in your shell before `docker compose up`.
-It uses the paid [Claude API](https://platform.claude.com/).
+The Ask the Factory tab is optional. To turn it on, set one of these in your shell before `docker compose up`:
+`GROQ_API_KEY` ([Groq](https://console.groq.com/keys), which has a free plan) or `ANTHROPIC_API_KEY` (the paid [Claude API](https://platform.claude.com/)).
 
 ## How it works
 
@@ -142,10 +142,11 @@ pick the right numbers and explain them.
 - **It shows its source.** Every answer lists what was looked up.
 - **It cannot change anything.** There is no tool that writes, so a trick question can at worst get an odd answer.
 - **It cannot run up a bill.** Questions, conversations, model calls per question and questions per day are all capped.
+- **It is not tied to one AI company.** `ai_models.py` has a small adapter for Groq and one for Claude. The tools, limits and tests are shared.
 - **It is optional.** Without a key, the tab says so and everything else works.
 
 `backend/evals/ask_eval.py` asks 19 questions whose right answers come from `metrics.py`. It checks that each answer is
-correct and that every number in it was really looked up. It calls the paid API, so CI does not run it.
+correct and that every number in it was really looked up. It calls the real AI service, so CI does not run it.
 
 ## API
 
@@ -177,8 +178,8 @@ curl -X POST http://localhost:8000/events \
 | `DATABASE_URL` | backend | Postgres address. Without it the app uses a local SQLite file, which free hosts erase on restart. |
 | `REDIS_URL` | backend | Turns on live updates and shared limits. Optional. |
 | `API_TOKEN` | backend | Secret for writes. If it is not set, writes are turned off. |
-| `ANTHROPIC_API_KEY` | backend | Turns the assistant on. Keep it on the server only. |
-| `ASSISTANT_MODEL` | backend | Claude model for the assistant. Default `claude-haiku-5-5`. |
+| `GROQ_API_KEY` or `ANTHROPIC_API_KEY` | backend | Turns the assistant on. Keep it on the server only. Claude is used if both are set. |
+| `ASSISTANT_MODEL` | backend | Model for the assistant. Default `openai/gpt-oss-120b` on Groq and `claude-haiku-5-5` on Claude. |
 | `QUESTIONS_PER_DAY` | backend | Most questions answered per day. Default 200. Without Redis, each server process counts separately. |
 | `REACT_APP_API_URL` | frontend build | Backend address when the two are hosted separately |
 

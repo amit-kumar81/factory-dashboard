@@ -64,7 +64,7 @@ export default function AskPanel() {
     return (
       <div className="chat">
         <div className="section-title">Ask the Factory</div>
-        <p>The assistant is not set up on this server. It needs an ANTHROPIC_API_KEY.</p>
+        <p>The assistant is not set up on this server. It needs a GROQ_API_KEY or an ANTHROPIC_API_KEY.</p>
       </div>
     );
   }

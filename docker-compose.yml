@@ -28,7 +28,9 @@ services:
       DATABASE_URL: postgresql://factory:factory@db:5432/factory
       REDIS_URL: redis://redis:6379/0
       API_TOKEN: ${API_TOKEN:-local-dev-token}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}   # optional, for the assistant
+      GROQ_API_KEY: ${GROQ_API_KEY:-}             # optional, for the assistant
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}   # or this one
+      ASSISTANT_MODEL: ${ASSISTANT_MODEL:-}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:

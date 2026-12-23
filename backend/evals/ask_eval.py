@@ -1,24 +1,24 @@
 """Scores the assistant on questions whose right answers come from metrics.py.
 
-Uses the real Claude API and spends real money: about 20 short questions, a few cents at most.
+Calls the real AI service whose key is set: GROQ_API_KEY, or ANTHROPIC_API_KEY, which costs a few
+cents at most. On Groq's free plan it waits for the limit per minute, so allow about 20 minutes.
+It uses up much of that day's free allowance.
 
-    ANTHROPIC_API_KEY=... python evals/ask_eval.py
+    python evals/ask_eval.py
 
 Two checks per question:
   correct   the answer names the right worker, station or figure
   grounded  every number in the answer appears in the data the model looked up
 """
-import os
 import re
 import sys
 import tempfile
 import time
 from pathlib import Path
 
-import anthropic
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+import ai_models  # noqa: E402
 import assistant  # noqa: E402
 import database as db  # noqa: E402
 import seed  # noqa: E402
@@ -93,10 +93,9 @@ def build_questions(conn):
 
 
 def main():
-    if not os.getenv("ANTHROPIC_API_KEY"):
-        sys.exit("Set ANTHROPIC_API_KEY first. This script makes real, billed calls.")
-    model = os.getenv("ASSISTANT_MODEL") or assistant.DEFAULT_MODEL
-    client = anthropic.Anthropic(timeout=60)
+    model = ai_models.from_environment(max_retries=5)
+    if model is None:
+        sys.exit("Set GROQ_API_KEY or ANTHROPIC_API_KEY first. This script makes real calls.")
     with tempfile.TemporaryDirectory() as folder:
         engine = db.make_engine(f"sqlite:///{Path(folder) / 'eval.db'}")
         db.metadata.create_all(engine)
@@ -108,7 +107,7 @@ def main():
         for question, expected in questions:
             started = time.perf_counter()
             try:
-                reply = assistant.ask(client, engine, [{"role": "user", "content": question}], model)
+                reply = assistant.ask(model, engine, [{"role": "user", "content": question}])
             except assistant.AssistantError as exc:
                 print(f"FAIL  {question}\n      {exc}")
                 passed.append((False, False))
@@ -125,7 +124,7 @@ def main():
         engine.dispose()
 
     total = len(questions)
-    print(f"\n{model}: correct {sum(c for c, _ in passed)}/{total}, "
+    print(f"\n{model.name}: correct {sum(c for c, _ in passed)}/{total}, "
           f"grounded {sum(g for _, g in passed)}/{total}")
     if seconds:
         print(f"tokens in {spent['input']}, out {spent['output']}; "
