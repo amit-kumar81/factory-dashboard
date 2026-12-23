@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { api } from "./api";
+import useLiveUpdates from "./useLiveUpdates";
 import FactoryOverview from "./components/FactoryOverview";
 import WorkerTable from "./components/WorkerTable";
 import StationTable from "./components/StationTable";
@@ -12,6 +13,7 @@ export default function App() {
   const [factory, setFactory] = useState(null);
   const [workers, setWorkers] = useState([]);
   const [stations, setStations] = useState([]);
+  const [now, setNow] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [lastRefresh, setLastRefresh] = useState(null);
@@ -19,14 +21,16 @@ export default function App() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [f, w, s] = await Promise.all([
+      const [f, w, s, n] = await Promise.all([
         api.factoryMetrics(),
         api.workerMetrics(),
         api.stationMetrics(),
+        api.workersNow(),
       ]);
       setFactory(f);
       setWorkers(w);
       setStations(s);
+      setNow(n);
       setLastRefresh(new Date());
       setError(null);
     } catch (err) {
@@ -39,10 +43,9 @@ export default function App() {
 
   useEffect(() => {
     loadAll();
-    // auto-refresh every 30s
-    const timer = setInterval(loadAll, 30000);
-    return () => clearInterval(timer);
   }, [loadAll]);
+
+  const live = useLiveUpdates(loadAll);
 
   const tabs = [
     { id: "overview", label: "Factory Overview" },
@@ -64,6 +67,9 @@ export default function App() {
             </div>
           </div>
           <div className="header-right">
+            <span className={`badge ${live ? "badge-green" : "badge-yellow"}`}>
+              {live ? "Live" : "Every 30 s"}
+            </span>
             {lastRefresh && (
               <span className="last-refresh">
                 Updated {lastRefresh.toLocaleTimeString()}
@@ -94,6 +100,7 @@ export default function App() {
             factory={factory}
             workers={workers}
             stations={stations}
+            now={now}
             loading={loading}
           />
         )}

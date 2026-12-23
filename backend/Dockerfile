@@ -15,5 +15,6 @@ ENV PORT=8000
 ENV DATABASE_URL=sqlite:////tmp/factory.db
 EXPOSE 8000
 
+# Each open dashboard holds a thread for live updates, up to 10 per process (see live.py).
 # --preload creates the tables and seeds once, before the worker processes start.
-CMD ["sh", "-c", "exec gunicorn --preload --workers 2 --threads 4 --bind 0.0.0.0:${PORT} 'main:create_app()'"]
+CMD ["sh", "-c", "exec gunicorn --preload --workers 2 --threads 16 --bind 0.0.0.0:${PORT} 'main:create_app()'"]

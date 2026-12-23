@@ -1,7 +1,7 @@
 # Factory Productivity Dashboard
 
 Turns point-in-time factory camera events into worker, station and factory productivity metrics.
-Flask, React and Postgres, with an AI assistant that answers questions from the same metrics.
+Flask, React, Postgres and Redis, with an AI assistant that answers questions from the same metrics.
 
 **[Live demo](https://factory-dashboard-1.onrender.com)**. It is on a free host, so the first load can take about a minute.
 
@@ -29,7 +29,9 @@ It uses the paid [Claude API](https://platform.claude.com/).
 ```
 simulated camera events ──POST /events──▶ Flask API ──▶ Postgres
                                               │
-React dashboard ◀──────GET /metrics/*─────────┘
+React dashboard ◀──────GET /metrics/*─────────┤
+      ▲                                       │ "changed"
+      └──GET /stream── every API process ◀── Redis
 ```
 
 | File | Job |
@@ -38,6 +40,8 @@ React dashboard ◀──────GET /metrics/*─────────�
 | `backend/models.py` | Validates incoming events |
 | `backend/metrics.py` | All metric rules, as pure functions with no database access |
 | `backend/assistant.py` | The AI assistant: its tools, instructions and limits |
+| `backend/live.py` | Tells open dashboards about new events, through Redis |
+| `backend/limits.py` | Request limits, shared through Redis |
 | `backend/database.py` | Tables and queries |
 | `backend/seed.py` | Generates the simulated events |
 
@@ -63,6 +67,17 @@ A camera event says what it saw at one moment, not for how long. The rules are:
 - **Late or out of order:** metrics sort by event time, so a late event lands in the right place.
 - **Partly bad batch:** valid events are stored, and each rejected one is reported by its position.
 - **Mixed time zones:** every timestamp is converted to UTC before it is stored.
+
+### Live updates
+
+The dashboard used to ask for everything again every 30 seconds. Now it refreshes when something has changed.
+
+- The API runs as several processes, so the one that stores an event is often not the one a browser is connected to. **Redis pub/sub** passes the news between them, and each process forwards it to its browsers as server-sent events.
+- The message only says that something changed. Browsers fetch the metrics again, so Postgres stays the only source of truth and no cached figure can go stale.
+- A burst of events causes at most one refresh every 2 seconds per browser.
+- **If Redis is down or not set up**, events are still stored without delay and the dashboard goes back to checking every 30 seconds.
+
+Redis also holds the counters for the assistant's limits, so all processes share them.
 
 ### The assistant
 
@@ -90,6 +105,8 @@ Reading is public. Writing needs an `X-API-Token` header that matches the server
 | GET | `/metrics/factory`, `/metrics/workers`, `/metrics/workstations` | Metrics |
 | POST | `/assistant/ask` | Ask a question (`{"messages": [{"role": "user", "content": "..."}]}`). Public, with a daily limit. |
 | GET | `/assistant` | Whether the assistant is set up |
+| GET | `/workers/now` | Each worker's latest state |
+| GET | `/stream` | Server-sent events: `changed` when new events are stored |
 | GET | `/events/raw` | Stored events, newest first |
 | GET | `/workers`, `/workstations`, `/health` | Reference data and status |
 
@@ -104,10 +121,11 @@ curl -X POST http://localhost:8000/events \
 | Variable | Used by | Meaning |
 |---|---|---|
 | `DATABASE_URL` | backend | Postgres address. Without it the app uses a local SQLite file, which free hosts erase on restart. |
+| `REDIS_URL` | backend | Turns on live updates and shared limits. Optional. |
 | `API_TOKEN` | backend | Secret for writes. If it is not set, writes are turned off. |
 | `ANTHROPIC_API_KEY` | backend | Turns the assistant on. Keep it on the server only. |
 | `ASSISTANT_MODEL` | backend | Claude model for the assistant. Default `claude-haiku-5-5`. |
-| `QUESTIONS_PER_DAY` | backend | Most questions answered per day, in each server process. Default 200. |
+| `QUESTIONS_PER_DAY` | backend | Most questions answered per day. Default 200. Without Redis, each server process counts separately. |
 | `REACT_APP_API_URL` | frontend build | Backend address when the two are hosted separately |
 
 ## Develop and test
@@ -125,12 +143,13 @@ npm ci --legacy-peer-deps
 npm start
 ```
 
-Tests use SQLite by default. Set `TEST_DATABASE_URL` to run them on Postgres. **That database is wiped on every run.**
+Tests use SQLite and a fake Redis by default. Set `TEST_DATABASE_URL` and `TEST_REDIS_URL` to run them on Postgres and Redis.
+**Both are wiped on every run.**
 CI runs both.
 
 ## Known limits
 
 - Metrics are recalculated from every event on each request. That is simple and always current, but it slows down as events grow. The next step would be date filters or stored running totals.
 - Event `confidence` is stored but not used yet.
-- The question limit is counted in each server process and starts again on a restart, so the real daily limit is higher than the setting.
+- Each open dashboard holds a server thread. Up to 20 can be live at once (10 per process) and the rest check every 30 seconds. An async server would lift that.
 - One shared token protects writes. Real cameras would each need their own.

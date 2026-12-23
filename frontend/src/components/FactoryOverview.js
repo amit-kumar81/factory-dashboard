@@ -8,6 +8,14 @@ function fmt(n) {
   return Number(n).toLocaleString();
 }
 
+const STATE_BADGE = { working: "badge-green", idle: "badge-yellow", absent: "badge-red" };
+
+function sinceText(iso) {
+  return new Date(iso).toLocaleString([], {
+    day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+  });
+}
+
 function utilizationColor(pct) {
   if (pct >= 70) return "badge-green";
   if (pct >= 40) return "badge-yellow";
@@ -31,7 +39,7 @@ const tooltipStyle = {
   fontSize: 12,
 };
 
-export default function FactoryOverview({ factory, workers, stations, loading }) {
+export default function FactoryOverview({ factory, workers, stations, now, loading }) {
   if (loading && !factory) {
     return <div className="loading">LOADING DATA…</div>;
   }
@@ -52,6 +60,17 @@ export default function FactoryOverview({ factory, workers, stations, loading })
 
   return (
     <div>
+      <div className="section-title">Latest Status</div>
+      <div className="now-grid">
+        {now.map((w) => (
+          <div className="now-card" key={w.worker_id}>
+            <div>{w.name} <span className="mono">{w.worker_id}</span></div>
+            <span className={`badge ${STATE_BADGE[w.state]}`}>{w.state}</span>
+            <div className="stat-sub">{w.station}, since {sinceText(w.since)}</div>
+          </div>
+        ))}
+      </div>
+
       <div className="section-title">Factory Summary</div>
       <div className="stat-grid">
         <div className="stat-card">

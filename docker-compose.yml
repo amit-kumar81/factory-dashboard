@@ -13,16 +13,28 @@ services:
       timeout: 5s
       retries: 10
 
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "", "--maxmemory", "64mb"]   # nothing in it needs keeping
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   backend:
     build: ./backend
     environment:
       DATABASE_URL: postgresql://factory:factory@db:5432/factory
+      REDIS_URL: redis://redis:6379/0
       API_TOKEN: ${API_TOKEN:-local-dev-token}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}   # optional, for the assistant
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]

@@ -9,6 +9,8 @@ from sqlalchemy import (
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.types import TypeDecorator
 
+from models import STATE_TYPES
+
 DEFAULT_URL = "sqlite:///factory_dev.db"
 
 
@@ -110,6 +112,28 @@ def load_events(conn):
         events.c.event_type, events.c.count,
     ).order_by(events.c.timestamp, events.c.id)
     return [dict(r) for r in conn.execute(stmt).mappings()]
+
+
+def latest_states(conn):
+    """Each worker's most recent state event."""
+    is_state = events.c.event_type.in_(sorted(STATE_TYPES))
+    newest = (select(events.c.worker_id, func.max(events.c.timestamp).label("timestamp"))
+              .where(is_state).group_by(events.c.worker_id).subquery())
+    stmt = (
+        select(workers.c.worker_id, workers.c.name, events.c.event_type.label("state"),
+               workstations.c.name.label("station"), events.c.timestamp.label("since"))
+        .join_from(events, newest, (events.c.worker_id == newest.c.worker_id)
+                   & (events.c.timestamp == newest.c.timestamp))
+        .join(workers, workers.c.worker_id == events.c.worker_id)
+        .join(workstations, workstations.c.station_id == events.c.workstation_id)
+        .where(is_state)
+        .order_by(workers.c.worker_id, events.c.id.desc())
+    )
+    # Two cameras can report the same worker at the same moment. Keep the later arrival.
+    by_worker = {}
+    for r in conn.execute(stmt).mappings():
+        by_worker.setdefault(r["worker_id"], dict(r))
+    return list(by_worker.values())
 
 
 def list_events(conn, limit, offset, worker_id=None, workstation_id=None):

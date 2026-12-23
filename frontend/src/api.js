@@ -34,6 +34,11 @@ export const api = {
     return request(url);
   },
 
+  workersNow: () => request("/workers/now"),
+
+  // Browsers reconnect this by themselves after a dropped connection.
+  stream: () => new EventSource(`${BASE}/stream`),
+
   workers: () => request("/workers"),
   workstations: () => request("/workstations"),
 
