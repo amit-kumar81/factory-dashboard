@@ -3,9 +3,18 @@ const BASE = process.env.REACT_APP_API_URL || "";
 async function request(path, options = {}) {
   const res = await fetch(`${BASE}${path}`, options);
   if (!res.ok) {
-    throw new Error(`Request failed (${res.status}): ${path}`);
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || `Request failed (${res.status}): ${path}`);
   }
   return res.json();
+}
+
+function post(path, body, token) {
+  return request(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-API-Token": token },
+    body: JSON.stringify(body),
+  });
 }
 
 export const api = {
@@ -26,17 +35,7 @@ export const api = {
   workers: () => request("/workers"),
   workstations: () => request("/workstations"),
 
-  reseed: (days_back = 3) =>
-    request("/seed", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ days_back }),
-    }),
+  reseed: (days_back, token) => post("/seed", { days_back }, token),
 
-  ingestEvent: (event) =>
-    request("/events", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(event),
-    }),
+  ingestEvent: (event, token) => post("/events", event, token),
 };

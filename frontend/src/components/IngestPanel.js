@@ -9,7 +9,9 @@ function currentTimestamp() {
   return new Date().toISOString().replace(/\.\d+Z$/, "Z");
 }
 
-export default function IngestPanel({ onSuccess, onReseed }) {
+export default function IngestPanel({ onSuccess }) {
+  // Kept in memory only, so it is gone when the page is reloaded.
+  const [token, setToken] = useState("");
   const [event, setEvent] = useState({
     timestamp: currentTimestamp(),
     worker_id: "W1",
@@ -33,12 +35,12 @@ export default function IngestPanel({ onSuccess, onReseed }) {
     setSubmitting(true);
     setFeedback(null);
     try {
-      await api.ingestEvent({
+      const res = await api.ingestEvent({
         ...event,
         confidence: parseFloat(event.confidence),
         count: parseInt(event.count) || 0,
-      });
-      setFeedback({ ok: true, msg: "✓ Event ingested successfully" });
+      }, token);
+      setFeedback({ ok: true, msg: `✓ ${res.message}` });
       if (onSuccess) onSuccess();
     } catch (err) {
       setFeedback({ ok: false, msg: `✗ ${err.message}` });
@@ -51,7 +53,7 @@ export default function IngestPanel({ onSuccess, onReseed }) {
     setSeeding(true);
     setSeedMsg(null);
     try {
-      const res = await api.reseed(daysBack);
+      const res = await api.reseed(daysBack, token);
       setSeedMsg({ ok: true, msg: `✓ ${res.message}` });
       if (onSuccess) onSuccess();
     } catch (err) {
@@ -73,6 +75,17 @@ export default function IngestPanel({ onSuccess, onReseed }) {
   return (
     <div>
       <div className="section-title">Event Ingestion &amp; Seed Control</div>
+      <div className="form-row">
+        <label className="form-label" htmlFor="api-token">API token (needed to change data)</label>
+        <input
+          id="api-token"
+          className="form-input"
+          type="password"
+          autoComplete="off"
+          value={token}
+          onChange={(e) => setToken(e.target.value)}
+        />
+      </div>
       <div className="ingest-wrap">
         <div className="panel">
           <div className="panel-title">⊕ Ingest Single Event</div>
@@ -173,7 +186,7 @@ export default function IngestPanel({ onSuccess, onReseed }) {
         <div className="panel">
           <div className="panel-title">⟳ Reseed Database</div>
           <p style={{ color: "var(--text-muted)", fontSize: 13, marginBottom: 20, lineHeight: 1.7 }}>
-            Clears all events and regenerates synthetic data from the AI CCTV simulator.
+            Clears all events and regenerates synthetic data for the simulated cameras.
             Use this to refresh the dashboard with fresh dummy data.
           </p>
 

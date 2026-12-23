@@ -5,13 +5,15 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY . .
+COPY *.py ./
 
-RUN mkdir -p /app/data
+RUN useradd --create-home appuser
+USER appuser
 
-ENV DB_PATH=/tmp/factory.db
 ENV PORT=8000
-
+# Fallback only: this file is lost on restart. Set DATABASE_URL to Postgres to keep data.
+ENV DATABASE_URL=sqlite:////tmp/factory.db
 EXPOSE 8000
 
-CMD ["python", "main.py"]
+# --preload creates the tables and seeds once, before the worker processes start.
+CMD ["sh", "-c", "exec gunicorn --preload --workers 2 --threads 4 --bind 0.0.0.0:${PORT} 'main:create_app()'"]

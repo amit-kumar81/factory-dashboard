@@ -1,145 +1,133 @@
-import sqlite3
+"""Tables and queries. Runs on Postgres, or on a SQLite file for quick local work."""
 import os
-import random
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
-DB_PATH = os.getenv("DB_PATH", "/app/data/factory.db")
+from sqlalchemy import (
+    CheckConstraint, Column, DateTime, Float, ForeignKey, Index, Integer, MetaData,
+    String, Table, UniqueConstraint, create_engine, delete, event, func, select,
+)
+from sqlalchemy.dialects import postgresql, sqlite
+from sqlalchemy.types import TypeDecorator
 
-WORKERS = [
-    {"worker_id": "W1", "name": "Arjun Sharma"},
-    {"worker_id": "W2", "name": "Priya Nair"},
-    {"worker_id": "W3", "name": "Rahul Verma"},
-    {"worker_id": "W4", "name": "Sneha Pillai"},
-    {"worker_id": "W5", "name": "Kiran Desai"},
-    {"worker_id": "W6", "name": "Meera Iyer"},
-]
-
-WORKSTATIONS = [
-    {"station_id": "S1", "name": "Assembly Line A", "station_type": "assembly"},
-    {"station_id": "S2", "name": "Welding Bay", "station_type": "welding"},
-    {"station_id": "S3", "name": "Painting Booth", "station_type": "painting"},
-    {"station_id": "S4", "name": "Quality Control", "station_type": "qc"},
-    {"station_id": "S5", "name": "Packaging Zone", "station_type": "packaging"},
-    {"station_id": "S6", "name": "Assembly Line B", "station_type": "assembly"},
-]
-
-EVENT_TYPES = ["working", "idle", "absent", "product_count"]
+DEFAULT_URL = "sqlite:///factory_dev.db"
 
 
-def get_conn():
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA foreign_keys=ON")
-    return conn
+class UtcDateTime(TypeDecorator):
+    """SQLite drops time zones, so put UTC back when reading."""
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_result_value(self, value, dialect):
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
 
 
-def init_db():
-    with get_conn() as conn:
-        conn.executescript("""
-            CREATE TABLE IF NOT EXISTS workers (
-                worker_id TEXT PRIMARY KEY,
-                name      TEXT NOT NULL
-            );
+metadata = MetaData()
 
-            CREATE TABLE IF NOT EXISTS workstations (
-                station_id   TEXT PRIMARY KEY,
-                name         TEXT NOT NULL,
-                station_type TEXT NOT NULL
-            );
+workers = Table(
+    "workers", metadata,
+    Column("worker_id", String(32), primary_key=True),
+    Column("name", String(100), nullable=False),
+)
 
-            CREATE TABLE IF NOT EXISTS events (
-                id             INTEGER PRIMARY KEY AUTOINCREMENT,
-                timestamp      TEXT    NOT NULL,
-                worker_id      TEXT    NOT NULL,
-                workstation_id TEXT    NOT NULL,
-                event_type     TEXT    NOT NULL,
-                confidence     REAL    NOT NULL DEFAULT 1.0,
-                count          INTEGER NOT NULL DEFAULT 0,
-                created_at     TEXT    NOT NULL DEFAULT (datetime('now')),
-                FOREIGN KEY (worker_id)      REFERENCES workers(worker_id),
-                FOREIGN KEY (workstation_id) REFERENCES workstations(station_id),
-                UNIQUE (timestamp, worker_id, workstation_id, event_type)
-            );
+workstations = Table(
+    "workstations", metadata,
+    Column("station_id", String(32), primary_key=True),
+    Column("name", String(100), nullable=False),
+    Column("station_type", String(32), nullable=False),
+)
 
-            CREATE INDEX IF NOT EXISTS idx_events_worker    ON events(worker_id);
-            CREATE INDEX IF NOT EXISTS idx_events_station   ON events(workstation_id);
-            CREATE INDEX IF NOT EXISTS idx_events_timestamp ON events(timestamp);
-        """)
-
-
-def seed_data(days_back=3):
-    with get_conn() as conn:
-        conn.executemany(
-            "INSERT OR IGNORE INTO workers VALUES (:worker_id, :name)", WORKERS
-        )
-        conn.executemany(
-            "INSERT OR IGNORE INTO workstations VALUES (:station_id, :name, :station_type)",
-            WORKSTATIONS,
-        )
-        count = conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
-        if count == 0:
-            _generate_events(conn, days_back)
+events = Table(
+    "events", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("timestamp", UtcDateTime, nullable=False),
+    Column("worker_id", ForeignKey("workers.worker_id"), nullable=False),
+    Column("workstation_id", ForeignKey("workstations.station_id"), nullable=False),
+    Column("event_type", String(20), nullable=False),
+    Column("confidence", Float, nullable=False),
+    Column("count", Integer, nullable=False),
+    Column("created_at", UtcDateTime, nullable=False, server_default=func.now()),
+    # Makes retries safe: the same event sent twice is stored once.
+    UniqueConstraint("timestamp", "worker_id", "workstation_id", "event_type",
+                     name="uq_event"),
+    CheckConstraint("confidence >= 0 AND confidence <= 1", name="ck_confidence"),
+    CheckConstraint("count >= 0", name="ck_count"),
+    Index("idx_events_worker_time", "worker_id", "timestamp"),
+    Index("idx_events_station_time", "workstation_id", "timestamp"),
+)
 
 
-def clear_events_and_reseed(days_back=3):
-    with get_conn() as conn:
-        conn.execute("DELETE FROM events")
-        return _generate_events(conn, days_back)
+def make_engine(url=None):
+    url = url or os.getenv("DATABASE_URL") or DEFAULT_URL
+    # Hosts hand out postgres:// or postgresql://; name the driver explicitly.
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            url = "postgresql+psycopg://" + url[len(prefix):]
+    # pool_pre_ping replaces connections the host closed while it was idle.
+    engine = create_engine(url, pool_pre_ping=True)
+    if engine.dialect.name == "sqlite":
+        @event.listens_for(engine, "connect")
+        def _enable_foreign_keys(connection, _):
+            connection.execute("PRAGMA foreign_keys=ON")
+    return engine
 
 
-def _generate_events(conn, days_back=3):
-    random.seed(42)
-    now = datetime.now(tz=timezone.utc).replace(microsecond=0)
-    events = []
+def _insert_ignore(conn, table):
+    dialect = postgresql if conn.dialect.name == "postgresql" else sqlite
+    return dialect.insert(table).on_conflict_do_nothing()
 
-    for day_offset in range(days_back, 0, -1):
-        shift_start = now.replace(hour=8, minute=0, second=0) - timedelta(days=day_offset)
 
-        for worker in WORKERS:
-            wid = worker["worker_id"]
-            primary_station = random.choice(WORKSTATIONS)["station_id"]
-            current_time = shift_start
+def insert_events(conn, rows, chunk=1000):
+    """Insert event dicts, skipping duplicates. Returns how many were new."""
+    inserted = 0
+    for i in range(0, len(rows), chunk):
+        stmt = _insert_ignore(conn, events).values(rows[i:i + chunk]).returning(events.c.id)
+        inserted += len(conn.execute(stmt).all())
+    return inserted
 
-            while current_time < shift_start + timedelta(hours=8):
-                r = random.random()
-                if r < 0.65:
-                    block_type = "working"
-                    duration = timedelta(minutes=random.randint(10, 45))
-                elif r < 0.85:
-                    block_type = "idle"
-                    duration = timedelta(minutes=random.randint(5, 20))
-                else:
-                    block_type = "absent"
-                    duration = timedelta(minutes=random.randint(5, 15))
 
-                station = primary_station
-                confidence = round(random.uniform(0.72, 0.99), 2)
+def add_reference_data(conn, worker_rows, station_rows):
+    conn.execute(_insert_ignore(conn, workers), worker_rows)
+    conn.execute(_insert_ignore(conn, workstations), station_rows)
 
-                events.append((
-                    current_time.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    wid, station, block_type, confidence, 0
-                ))
 
-                if block_type == "working":
-                    pc_time = current_time + timedelta(minutes=random.randint(2, 8))
-                    while pc_time < current_time + duration:
-                        units = random.randint(1, 5)
-                        events.append((
-                            pc_time.strftime("%Y-%m-%dT%H:%M:%SZ"),
-                            wid, station, "product_count",
-                            round(random.uniform(0.80, 0.99), 2),
-                            units
-                        ))
-                        pc_time += timedelta(minutes=random.randint(5, 15))
+def list_workers(conn):
+    return [dict(r) for r in conn.execute(select(workers).order_by(workers.c.worker_id)).mappings()]
 
-                current_time += duration
 
-    conn.executemany(
-        """INSERT OR IGNORE INTO events
-           (timestamp, worker_id, workstation_id, event_type, confidence, count)
-           VALUES (?,?,?,?,?,?)""",
-        events,
-    )
-    return conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+def list_workstations(conn):
+    return [dict(r) for r in conn.execute(
+        select(workstations).order_by(workstations.c.station_id)).mappings()]
+
+
+def load_events(conn):
+    """The columns the metrics need, for every event, in one query."""
+    stmt = select(
+        events.c.timestamp, events.c.worker_id, events.c.workstation_id,
+        events.c.event_type, events.c.count,
+    ).order_by(events.c.timestamp, events.c.id)
+    return [dict(r) for r in conn.execute(stmt).mappings()]
+
+
+def list_events(conn, limit, offset, worker_id=None, workstation_id=None):
+    stmt = select(events).order_by(events.c.timestamp.desc(), events.c.id.desc())
+    if worker_id:
+        stmt = stmt.where(events.c.worker_id == worker_id)
+    if workstation_id:
+        stmt = stmt.where(events.c.workstation_id == workstation_id)
+    return [dict(r) for r in conn.execute(stmt.limit(limit).offset(offset)).mappings()]
+
+
+def has_events(conn):
+    return conn.execute(select(events.c.id).limit(1)).first() is not None
+
+
+def delete_events(conn):
+    conn.execute(delete(events))
+
+
+def utc_now():
+    return datetime.now(tz=timezone.utc)

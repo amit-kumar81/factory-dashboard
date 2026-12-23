@@ -94,7 +94,7 @@ export default function StationTable({ stations, loading }) {
         </table>
       </div>
       <div style={{ color: "var(--text-muted)", fontSize: 12, fontFamily: "Space Mono" }}>
-        * Utilization = occupancy_time / (last_event_ts − first_event_ts). Capped at 100%.
+        * Utilization = time with someone working / time the station was observed. Gaps over 30 min are not counted.
       </div>
     </div>
   );
