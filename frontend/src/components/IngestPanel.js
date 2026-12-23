@@ -174,7 +174,7 @@ export default function IngestPanel({ onSuccess }) {
             background: "var(--surface2)",
             borderRadius: 4,
             fontFamily: "Space Mono",
-            fontSize: 11,
+            fontSize: "0.6875rem",
             color: "var(--text-muted)",
             lineHeight: 1.7,
           }}>
@@ -185,7 +185,7 @@ export default function IngestPanel({ onSuccess }) {
 
         <div className="panel">
           <div className="panel-title">⟳ Reseed Database</div>
-          <p style={{ color: "var(--text-muted)", fontSize: 13, marginBottom: 20, lineHeight: 1.7 }}>
+          <p style={{ color: "var(--text-muted)", fontSize: "0.8125rem", marginBottom: 20, lineHeight: 1.7 }}>
             Clears all events and regenerates synthetic data for the simulated cameras.
             Use this to refresh the dashboard with fresh dummy data.
           </p>
@@ -220,7 +220,7 @@ export default function IngestPanel({ onSuccess }) {
           <div style={{ marginTop: 24 }}>
             <div style={{
               fontFamily: "Space Mono",
-              fontSize: 11,
+              fontSize: "0.6875rem",
               color: "var(--text-muted)",
               marginBottom: 12,
               textTransform: "uppercase",
@@ -229,17 +229,15 @@ export default function IngestPanel({ onSuccess }) {
               API Endpoints
             </div>
             {endpoints.map(([method, path, desc]) => (
-              <div key={path} style={{ display: "flex", gap: 10, marginBottom: 8, alignItems: "flex-start" }}>
+              <div key={path} className="endpoint">
                 <span
                   className={`badge ${method === "POST" ? "badge-yellow" : "badge-blue"}`}
                   style={{ minWidth: 44, textAlign: "center" }}
                 >
                   {method}
                 </span>
-                <span style={{ fontFamily: "Space Mono", fontSize: 11, color: "var(--accent3)" }}>
-                  {path}
-                </span>
-                <span style={{ fontSize: 11, color: "var(--text-muted)" }}>{desc}</span>
+                <span className="path">{path}</span>
+                <span>{desc}</span>
               </div>
             ))}
           </div>

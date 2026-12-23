@@ -39,7 +39,7 @@ export default function StationTable({ stations, loading }) {
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
-        <span style={{ color: "var(--text-muted)", fontFamily: "Space Mono", fontSize: 12 }}>
+        <span className="note">
           {filtered.length} / {stations.length} stations
         </span>
       </div>
@@ -67,15 +67,15 @@ export default function StationTable({ stations, loading }) {
 
               return (
                 <tr key={s.station_id}>
-                  <td>
+                  <td data-label="Station ID">
                     <span className="badge badge-yellow">{s.station_id}</span>
                   </td>
-                  <td>{s.name}</td>
-                  <td>
+                  <td data-label="Name">{s.name}</td>
+                  <td data-label="Type">
                     <span className={`badge ${typeCls}`}>{s.station_type}</span>
                   </td>
-                  <td className="mono">{fmt(s.occupancy_time_min)}</td>
-                  <td>
+                  <td data-label="Occupancy (min)" className="mono">{fmt(s.occupancy_time_min)}</td>
+                  <td data-label="Utilization">
                     <span className={`badge ${utilCls}`}>{s.utilization_pct}%</span>
                     <div className="progress-bar" style={{ marginTop: 6 }}>
                       <div
@@ -84,16 +84,16 @@ export default function StationTable({ stations, loading }) {
                       />
                     </div>
                   </td>
-                  <td className="mono">{fmt(s.total_units_produced)}</td>
-                  <td className="mono">{s.throughput_rate_per_hour}</td>
-                  <td className="mono">{s.distinct_workers}</td>
+                  <td data-label="Units Produced" className="mono">{fmt(s.total_units_produced)}</td>
+                  <td data-label="Throughput (u/hr)" className="mono">{s.throughput_rate_per_hour}</td>
+                  <td data-label="Distinct Workers" className="mono">{s.distinct_workers}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
-      <div style={{ color: "var(--text-muted)", fontSize: 12, fontFamily: "Space Mono" }}>
+      <div className="note">
         * Utilization = time with someone working / time the station was observed. Gaps over 30 min are not counted.
       </div>
     </div>

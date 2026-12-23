@@ -27,7 +27,7 @@ export default function WorkerTable({ workers, loading }) {
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         />
-        <span style={{ color: "var(--text-muted)", fontFamily: "Space Mono", fontSize: 12 }}>
+        <span className="note">
           {filtered.length} / {workers.length} workers
         </span>
       </div>
@@ -54,14 +54,14 @@ export default function WorkerTable({ workers, loading }) {
 
               return (
                 <tr key={w.worker_id}>
-                  <td>
+                  <td data-label="Worker ID">
                     <span className="badge badge-blue">{w.worker_id}</span>
                   </td>
-                  <td>{w.name}</td>
-                  <td className="mono">{fmt(w.active_time_min)}</td>
-                  <td className="mono">{fmt(w.idle_time_min)}</td>
-                  <td className="mono">{fmt(w.absent_time_min)}</td>
-                  <td>
+                  <td data-label="Name">{w.name}</td>
+                  <td data-label="Active (min)" className="mono">{fmt(w.active_time_min)}</td>
+                  <td data-label="Idle (min)" className="mono">{fmt(w.idle_time_min)}</td>
+                  <td data-label="Absent (min)" className="mono">{fmt(w.absent_time_min)}</td>
+                  <td data-label="Utilization">
                     <span className={`badge ${badgeCls}`}>{w.utilization_pct}%</span>
                     <div className="progress-bar" style={{ marginTop: 6 }}>
                       <div
@@ -70,9 +70,9 @@ export default function WorkerTable({ workers, loading }) {
                       />
                     </div>
                   </td>
-                  <td className="mono">{fmt(w.total_units_produced)}</td>
-                  <td className="mono">{w.units_per_hour}</td>
-                  <td className="mono" style={{ color: "var(--text-muted)" }}>
+                  <td data-label="Units Produced" className="mono">{fmt(w.total_units_produced)}</td>
+                  <td data-label="Units / hr" className="mono">{w.units_per_hour}</td>
+                  <td data-label="Events" className="mono" style={{ color: "var(--text-muted)" }}>
                     {w.event_count}
                   </td>
                 </tr>
@@ -81,7 +81,7 @@ export default function WorkerTable({ workers, loading }) {
           </tbody>
         </table>
       </div>
-      <div style={{ color: "var(--text-muted)", fontSize: 12, fontFamily: "Space Mono" }}>
+      <div className="note">
         * Utilization = active_time / (active_time + idle_time). Absent periods excluded from denominator.
       </div>
     </div>
