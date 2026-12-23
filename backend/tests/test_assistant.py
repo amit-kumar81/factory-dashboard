@@ -136,6 +136,18 @@ def test_daily_question_limit(tmp_path, monkeypatch):
     assert len(claude.requests) == 2
 
 
+def test_one_visitor_cannot_use_up_the_day(tmp_path, monkeypatch):
+    monkeypatch.setattr("main.MemoryLimiter", lambda: MemoryLimiter(clock=lambda: 0))
+    claude = ScriptedClaude(*[text("ok")] * 11)
+    app = create_app(f"sqlite:///{tmp_path / 'ai.db'}", ai_client=claude.client).test_client()
+
+    def status(address):
+        return app.post("/assistant/ask", json={"messages": [Q]},
+                        headers={"X-Forwarded-For": f"{address}, 10.0.0.1"}).status_code
+    assert [status("203.0.113.5") for _ in range(11)] == [200] * 10 + [429]
+    assert status("203.0.113.6") == 200
+
+
 def test_limit_starts_again_in_the_next_window():
     now = [0]
     limiter = MemoryLimiter(clock=lambda: now[0])

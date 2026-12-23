@@ -183,7 +183,7 @@ This tab is for testing. It lets you:
 - Manually submit a fake event (pretend to be a camera). Changing data needs the API token.
 - Reseed the database — wipe all existing data and generate fresh fake data for X days of history
 
-The dashboard **auto-refreshes every 30 seconds** so it stays up to date without manual reload.
+The dashboard **updates by itself within about 2 seconds** of a new event. The backend uses Redis, a fast message service, to tell every open dashboard that something changed. If Redis is not running, the dashboard checks every 30 seconds instead.
 
 ---
 
@@ -210,7 +210,10 @@ factory-dashboard/
 │   ├── assistant.py             ← The "interpreter" — lets an AI model answer questions
 │   │                              using the numbers from metrics.py
 │   │
-│   ├── limits.py                ← Caps how many questions can be asked per day
+│   ├── live.py                  ← The "loudspeaker" — tells open dashboards when
+│   │                              something has changed
+│   │
+│   ├── limits.py                ← Caps how many questions can be asked
 │   │
 │   ├── evals/                   ← Scores the AI's answers against the right ones
 │   │
@@ -240,7 +243,7 @@ factory-dashboard/
 ## What Happens When You Run It
 
 1. You type `docker-compose up --build` in the terminal
-2. Docker starts a Postgres database and builds the backend (Python + Flask) and frontend (React + nginx) containers
+2. Docker starts a Postgres database and Redis, and builds the backend (Python + Flask) and frontend (React + nginx) containers
 3. The backend starts up → creates the database → fills it with 3 days of fake camera data (so the dashboard isn't empty on first load)
 4. You open `http://localhost:3000` in a browser
 5. The dashboard loads, calls the backend APIs, gets the metrics, and displays them

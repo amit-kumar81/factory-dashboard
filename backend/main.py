@@ -5,14 +5,15 @@ from datetime import datetime, timezone
 from functools import wraps
 
 import anthropic
-from flask import Flask, jsonify, request
+from flask import Flask, Response, jsonify, request
 from flask.json.provider import DefaultJSONProvider
 from flask_cors import CORS
 
 import assistant
 import database as db
 import metrics
-from limits import MemoryLimiter
+from limits import MemoryLimiter, RedisLimiter
+from live import LiveUpdates, connect
 from models import EventIn
 from seed import reseed, seed_if_empty
 
@@ -21,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 MAX_BATCH = 1000
 QUESTIONS_PER_DAY = 200
+QUESTIONS_PER_MINUTE = 10  # for one visitor
 
 
 class IsoJSONProvider(DefaultJSONProvider):
@@ -35,7 +37,7 @@ def error(message, status):
     return jsonify({"error": message}), status
 
 
-def create_app(database_url=None, api_token=None, ai_client=None):
+def create_app(database_url=None, api_token=None, ai_client=None, redis_client=None):
     app = Flask(__name__)
     app.json = IsoJSONProvider(app)
     app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024
@@ -49,7 +51,11 @@ def create_app(database_url=None, api_token=None, ai_client=None):
         ai_client = anthropic.Anthropic(timeout=30, max_retries=1)
     ai_model = os.getenv("ASSISTANT_MODEL") or assistant.DEFAULT_MODEL
     questions_per_day = int(os.getenv("QUESTIONS_PER_DAY") or QUESTIONS_PER_DAY)
-    limiter = MemoryLimiter()
+
+    if redis_client is None and os.getenv("REDIS_URL"):
+        redis_client = connect(os.environ["REDIS_URL"])
+    live = LiveUpdates(redis_client) if redis_client else None
+    limiter = RedisLimiter(redis_client) if redis_client else MemoryLimiter()
 
     engine = db.make_engine(database_url)
     db.metadata.create_all(engine)
@@ -83,7 +89,11 @@ def create_app(database_url=None, api_token=None, ai_client=None):
                     rows.append(vars(e))
                 except ValueError as exc:
                     errors.append({"index": i, "error": str(exc)})
-            return db.insert_events(conn, rows), errors
+            inserted = db.insert_events(conn, rows)
+        # Only after the commit, so a browser that refreshes at once sees the new events.
+        if inserted and live:
+            live.publish()
+        return inserted, errors
 
     def one_or_all(rows, key, wanted):
         if not wanted:
@@ -140,6 +150,22 @@ def create_app(database_url=None, api_token=None, ai_client=None):
         with engine.connect() as conn:
             return jsonify(db.list_workers(conn))
 
+    @app.get("/workers/now")
+    def workers_now():
+        with engine.connect() as conn:
+            return jsonify(db.latest_states(conn))
+
+    @app.get("/stream")
+    def stream():
+        """Server-sent events: "changed" means new events are stored."""
+        place = live.open() if live else None
+        if place is None:
+            return error("Live updates are not available, so poll instead", 503)
+        return Response(live.events(place), mimetype="text/event-stream", headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",  # tells nginx to pass each message on at once
+        })
+
     @app.get("/workstations")
     def workstations():
         with engine.connect() as conn:
@@ -174,6 +200,11 @@ def create_app(database_url=None, api_token=None, ai_client=None):
             messages = assistant.parse_messages(request.get_json(silent=True))
         except ValueError as exc:
             return error(str(exc), 400)
+        # The first address is the visitor's, as reported by the proxy in front. It can be
+        # faked, so the daily limit below is the one that protects the budget.
+        visitor = request.headers.get("X-Forwarded-For", request.remote_addr or "").split(",")[0]
+        if not limiter.allow(f"visitor:{visitor.strip()[:64]}", QUESTIONS_PER_MINUTE, 60):
+            return error("Too many questions at once. Wait a minute and try again", 429)
         if not limiter.allow("questions", questions_per_day, 24 * 3600):
             return error("The assistant has reached today's question limit", 429)
         try:
@@ -192,6 +223,8 @@ def create_app(database_url=None, api_token=None, ai_client=None):
             return error("days_back must be an integer", 400)
         days_back = max(1, min(days_back, 30))
         count = reseed(engine, days_back)
+        if live:
+            live.publish()
         return jsonify({"message": f"Reseeded with {count} events", "days_back": days_back})
 
     return app
