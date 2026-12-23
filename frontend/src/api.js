@@ -10,9 +10,11 @@ async function request(path, options = {}) {
 }
 
 function post(path, body, token) {
+  const headers = { "Content-Type": "application/json" };
+  if (token) headers["X-API-Token"] = token;
   return request(path, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-API-Token": token },
+    headers,
     body: JSON.stringify(body),
   });
 }
@@ -34,6 +36,9 @@ export const api = {
 
   workers: () => request("/workers"),
   workstations: () => request("/workstations"),
+
+  assistantStatus: () => request("/assistant"),
+  ask: (messages) => post("/assistant/ask", { messages }),
 
   reseed: (days_back, token) => post("/seed", { days_back }, token),
 

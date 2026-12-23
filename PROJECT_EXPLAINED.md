@@ -157,7 +157,7 @@ The camera sends *observations* (snapshots in time), not durations. So we have t
 
 ### Stage 3 — The Dashboard Shows It All
 
-The **frontend** is the visual website that a manager opens in their browser. It has 4 tabs:
+The **frontend** is the visual website that a manager opens in their browser. It has 5 tabs:
 
 #### Tab 1 — Factory Overview
 Shows the big picture numbers at the top (total units, average utilization, total productive hours, etc.) and two bar charts:
@@ -175,7 +175,10 @@ A detailed table of all 6 workers with every metric. You can type a name or work
 #### Tab 3 — Workstations
 Same idea but for the 6 stations. Filter by name, ID, or station type. Shows occupancy time, utilization, units, and throughput.
 
-#### Tab 4 — Event Ingestion
+#### Tab 4 — Ask the Factory
+Type a question such as "Who was idle the longest?" and an AI model answers it. The model does not do the maths. It asks the backend for the same numbers the other tabs show, then puts them into words, and each answer lists what it looked up. This tab only works if the server has a Claude API key.
+
+#### Tab 5 — Event Ingestion
 This tab is for testing. It lets you:
 - Manually submit a fake event (pretend to be a camera). Changing data needs the API token.
 - Reseed the database — wipe all existing data and generate fresh fake data for X days of history
@@ -204,6 +207,13 @@ factory-dashboard/
 │   ├── metrics.py               ← The "mathematician" — turns events into
 │   │                              all the productivity metrics
 │   │
+│   ├── assistant.py             ← The "interpreter" — lets an AI model answer questions
+│   │                              using the numbers from metrics.py
+│   │
+│   ├── limits.py                ← Caps how many questions can be asked per day
+│   │
+│   ├── evals/                   ← Scores the AI's answers against the right ones
+│   │
 │   ├── tests/                   ← Automatic checks for the maths and the API
 │   │
 │   └── requirements.txt         ← Shopping list of Python libraries needed to run
@@ -216,6 +226,7 @@ factory-dashboard/
 │       └── components/
 │           ├── FactoryOverview.js  ← The overview tab with charts and summary table
 │           ├── WorkerTable.js      ← The workers tab with filterable table
+│           ├── AskPanel.js         ← The question and answer tab
 │           ├── StationTable.js     ← The workstations tab with filterable table
 │           └── IngestPanel.js      ← The event ingestion & reseed tab
 │

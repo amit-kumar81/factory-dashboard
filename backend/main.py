@@ -4,12 +4,15 @@ import os
 from datetime import datetime, timezone
 from functools import wraps
 
+import anthropic
 from flask import Flask, jsonify, request
 from flask.json.provider import DefaultJSONProvider
 from flask_cors import CORS
 
+import assistant
 import database as db
 import metrics
+from limits import MemoryLimiter
 from models import EventIn
 from seed import reseed, seed_if_empty
 
@@ -17,6 +20,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 MAX_BATCH = 1000
+QUESTIONS_PER_DAY = 200
 
 
 class IsoJSONProvider(DefaultJSONProvider):
@@ -31,7 +35,7 @@ def error(message, status):
     return jsonify({"error": message}), status
 
 
-def create_app(database_url=None, api_token=None):
+def create_app(database_url=None, api_token=None, ai_client=None):
     app = Flask(__name__)
     app.json = IsoJSONProvider(app)
     app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024
@@ -40,6 +44,12 @@ def create_app(database_url=None, api_token=None):
     api_token = api_token or os.getenv("API_TOKEN")
     if not api_token:
         logger.warning("API_TOKEN is not set, so writes are turned off")
+
+    if ai_client is None and os.getenv("ANTHROPIC_API_KEY"):
+        ai_client = anthropic.Anthropic(timeout=30, max_retries=1)
+    ai_model = os.getenv("ASSISTANT_MODEL") or assistant.DEFAULT_MODEL
+    questions_per_day = int(os.getenv("QUESTIONS_PER_DAY") or QUESTIONS_PER_DAY)
+    limiter = MemoryLimiter()
 
     engine = db.make_engine(database_url)
     db.metadata.create_all(engine)
@@ -151,6 +161,27 @@ def create_app(database_url=None, api_token=None):
     def factory_metrics():
         with engine.connect() as conn:
             return jsonify(metrics.factory_metrics(db.list_workers(conn), db.load_events(conn)))
+
+    @app.get("/assistant")
+    def assistant_status():
+        return jsonify({"enabled": ai_client is not None})
+
+    @app.post("/assistant/ask")
+    def ask_assistant():
+        if ai_client is None:
+            return error("The assistant is not set up on this server", 503)
+        try:
+            messages = assistant.parse_messages(request.get_json(silent=True))
+        except ValueError as exc:
+            return error(str(exc), 400)
+        if not limiter.allow("questions", questions_per_day, 24 * 3600):
+            return error("The assistant has reached today's question limit", 429)
+        try:
+            reply = assistant.ask(ai_client, engine, messages, ai_model)
+        except assistant.AssistantError as exc:
+            return error(str(exc), 502)
+        logger.info("Answered a question: %s tool calls, %s", len(reply["tools"]), reply["tokens"])
+        return jsonify({"answer": reply["answer"], "tools": reply["tools"]})
 
     @app.post("/seed")
     @requires_token

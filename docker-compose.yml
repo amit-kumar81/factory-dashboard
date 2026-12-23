@@ -18,6 +18,7 @@ services:
     environment:
       DATABASE_URL: postgresql://factory:factory@db:5432/factory
       API_TOKEN: ${API_TOKEN:-local-dev-token}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}   # optional, for the assistant
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:

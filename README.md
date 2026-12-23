@@ -1,7 +1,7 @@
 # Factory Productivity Dashboard
 
 Turns point-in-time factory camera events into worker, station and factory productivity metrics.
-Flask, React and Postgres.
+Flask, React and Postgres, with an AI assistant that answers questions from the same metrics.
 
 **[Live demo](https://factory-dashboard-1.onrender.com)**. It is on a free host, so the first load can take about a minute.
 
@@ -21,6 +21,9 @@ docker compose up --build
 Open http://localhost:3000. The first run fills the database with 3 days of simulated events.
 To add events or reseed from the Event Ingestion tab, enter the token `local-dev-token`.
 
+The Ask the Factory tab is optional. To turn it on, set `ANTHROPIC_API_KEY` in your shell before `docker compose up`.
+It uses the paid [Claude API](https://platform.claude.com/).
+
 ## How it works
 
 ```
@@ -34,6 +37,7 @@ React dashboard ◀──────GET /metrics/*─────────�
 | `backend/main.py` | Routes, token check, error responses |
 | `backend/models.py` | Validates incoming events |
 | `backend/metrics.py` | All metric rules, as pure functions with no database access |
+| `backend/assistant.py` | The AI assistant: its tools, instructions and limits |
 | `backend/database.py` | Tables and queries |
 | `backend/seed.py` | Generates the simulated events |
 
@@ -60,6 +64,20 @@ A camera event says what it saw at one moment, not for how long. The rules are:
 - **Partly bad batch:** valid events are stored, and each rejected one is reported by its position.
 - **Mixed time zones:** every timestamp is converted to UTC before it is stored.
 
+### The assistant
+
+"Who had the most idle time yesterday?" is a question about data the dashboard already has, so the model's job is only to
+pick the right numbers and explain them.
+
+- **It does not calculate.** It chooses from four read-only tools, and each one calls `metrics.py`. Its figures are the dashboard's figures.
+- **It shows its source.** Every answer lists what was looked up.
+- **It cannot change anything.** There is no tool that writes, so a trick question can at worst get an odd answer.
+- **It cannot run up a bill.** Questions, conversations, model calls per question and questions per day are all capped.
+- **It is optional.** Without a key, the tab says so and everything else works.
+
+`backend/evals/ask_eval.py` asks 19 questions whose right answers come from `metrics.py`. It checks that each answer is
+correct and that every number in it was really looked up. It calls the paid API, so CI does not run it.
+
 ## API
 
 Reading is public. Writing needs an `X-API-Token` header that matches the server's `API_TOKEN`.
@@ -70,6 +88,8 @@ Reading is public. Writing needs an `X-API-Token` header that matches the server
 | POST | `/events/batch` | Add up to 1,000 events |
 | POST | `/seed` | Replace all events with simulated ones (`{"days_back": 1-30}`) |
 | GET | `/metrics/factory`, `/metrics/workers`, `/metrics/workstations` | Metrics |
+| POST | `/assistant/ask` | Ask a question (`{"messages": [{"role": "user", "content": "..."}]}`). Public, with a daily limit. |
+| GET | `/assistant` | Whether the assistant is set up |
 | GET | `/events/raw` | Stored events, newest first |
 | GET | `/workers`, `/workstations`, `/health` | Reference data and status |
 
@@ -85,6 +105,9 @@ curl -X POST http://localhost:8000/events \
 |---|---|---|
 | `DATABASE_URL` | backend | Postgres address. Without it the app uses a local SQLite file, which free hosts erase on restart. |
 | `API_TOKEN` | backend | Secret for writes. If it is not set, writes are turned off. |
+| `ANTHROPIC_API_KEY` | backend | Turns the assistant on. Keep it on the server only. |
+| `ASSISTANT_MODEL` | backend | Claude model for the assistant. Default `claude-haiku-5-5`. |
+| `QUESTIONS_PER_DAY` | backend | Most questions answered per day, in each server process. Default 200. |
 | `REACT_APP_API_URL` | frontend build | Backend address when the two are hosted separately |
 
 ## Develop and test
@@ -109,4 +132,5 @@ CI runs both.
 
 - Metrics are recalculated from every event on each request. That is simple and always current, but it slows down as events grow. The next step would be date filters or stored running totals.
 - Event `confidence` is stored but not used yet.
+- The question limit is counted in each server process and starts again on a restart, so the real daily limit is higher than the setting.
 - One shared token protects writes. Real cameras would each need their own.
