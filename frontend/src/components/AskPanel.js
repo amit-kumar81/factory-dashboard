@@ -60,6 +60,8 @@ export default function AskPanel() {
     }
   }
 
+  const suggestions = SUGGESTIONS.filter((s) => !messages.some((m) => m.content === s));
+
   if (enabled === false) {
     return (
       <div className="chat">
@@ -85,9 +87,9 @@ export default function AskPanel() {
         {asking && <div className="chat-msg">Looking at the data…</div>}
       </div>
 
-      {messages.length === 0 && (
+      {!asking && suggestions.length > 0 && (
         <div className="chat-suggestions">
-          {SUGGESTIONS.map((s) => (
+          {suggestions.map((s) => (
             <button key={s} className="btn-refresh" onClick={() => ask(s)}>{s}</button>
           ))}
         </div>
@@ -97,7 +99,7 @@ export default function AskPanel() {
         <input
           className="form-input"
           aria-label="Your question"
-          placeholder="Ask about workers, workstations or production"
+          placeholder={messages.length ? "Ask a follow-up or something new" : "Ask about workers, workstations or production"}
           maxLength={500}
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
