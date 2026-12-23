@@ -138,7 +138,7 @@ docker compose --profile kafka start consumer
 "Who had the most idle time yesterday?" is a question about data the dashboard already has, so the model's job is only to
 pick the right numbers and explain them.
 
-- **It does not calculate.** It chooses from four read-only tools, and each one calls `metrics.py`. Its figures are the dashboard's figures.
+- **It does not calculate.** It chooses from four read-only tools, and each one calls `metrics.py`. Its figures are the dashboard's figures. The backend also ranks the results, because the model misread close numbers.
 - **It shows its source.** Every answer lists what was looked up.
 - **It cannot change anything.** There is no tool that writes, so a trick question can at worst get an odd answer.
 - **It cannot run up a bill.** Questions, conversations, model calls per question and questions per day are all capped.

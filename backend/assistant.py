@@ -26,7 +26,8 @@ You answer questions about a factory for its shift manager, inside a productivit
 
 Get every figure from the tools. Never estimate one, work one out yourself or answer from \
 memory. If the tools cannot answer the question, say so and say what you can answer instead. \
-If someone asks about anything other than this factory's data, say in one sentence that you \
+For most, least, best, worst or any order, read rankings_highest_first; do not compare the \
+rows yourself. If someone asks about anything other than this factory's data, say in one sentence that you \
 only cover the factory.
 
 What the figures mean:
@@ -39,8 +40,9 @@ The data is simulated, so do not guess at reasons behind a figure. Do not judge 
 character or recommend discipline; describe the figures.
 
 Answer in plain text without Markdown, in at most four sentences unless asked for a summary. \
-If a figure covers only one day, say which day. Give the figures you relied on, with units, and use names together with ids, such as \
-Priya Nair (W2)."""
+Give the figures you relied on, with units, and use names together with ids, such as \
+Priya Nair (W2). Do not mention field names or tools. If a figure covers only one day, say \
+which day."""
 
 _DAY = {
     # Some models send null for "no day", and Groq rejects a call that breaks the schema.
@@ -138,13 +140,44 @@ def run_tool(conn, name, args):
     raise ValueError(f"Unknown tool: {name}")
 
 
+# What can be ranked, and the time each rate needs before it means anything.
+_RANKED = {
+    "active_time_min": (), "idle_time_min": (), "absent_time_min": (),
+    "total_units_produced": (),
+    "utilization_pct": ("active_time_min", "idle_time_min", "observed_time_min"),
+    "units_per_hour": ("active_time_min",),
+    "occupancy_time_min": (), "observed_time_min": (),
+    "throughput_rate_per_hour": ("occupancy_time_min",),
+    "total_productive_time_min": (), "total_idle_time_min": (), "total_production_count": (),
+    "avg_production_rate_per_hour": ("total_productive_time_min",),
+    "avg_worker_utilization_pct": ("total_productive_time_min", "total_idle_time_min"),
+}
+
+
+def with_rankings(rows):
+    """Add the order for every figure, because models misread close numbers in a list."""
+    def label(row):
+        return row.get("day") or f"{row['name']} ({row.get('worker_id') or row.get('station_id')})"
+
+    rankings = {}
+    for key, needs in _RANKED.items():
+        ranked = [r for r in rows if key in r and (not needs or any(r.get(n) for n in needs))]
+        if ranked:
+            ranked.sort(key=lambda r: r[key], reverse=True)
+            rankings[key] = [f"{label(r)}: {r[key]}" for r in ranked]
+    return {"rows": rows, "rankings_highest_first": rankings}
+
+
 def _run_call(engine, call):
     """Returns the text for the model and whether the call failed."""
     if call.error:
         return call.error, True
     try:
         with engine.connect() as conn:
-            return json.dumps(run_tool(conn, call.name, call.input), default=str), False
+            output = run_tool(conn, call.name, call.input)
+        if isinstance(output, list):
+            output = with_rankings(output)
+        return json.dumps(output, default=str), False
     except ValueError as exc:
         return str(exc), True
 

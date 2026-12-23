@@ -136,9 +136,32 @@ def test_the_model_gets_the_same_figures_as_the_dashboard(ask):
     # Both results go back together, matched to the calls.
     results = ai.results()
     assert [call_id for call_id, _, _ in results] == ["toolu_0", "toolu_1"]
-    assert json.loads(results[0][1]) == app.get("/metrics/workers").json
+    assert json.loads(results[0][1])["rows"] == app.get("/metrics/workers").json
     factory = app.get("/metrics/factory").json
     assert json.loads(results[1][1])["total_production_count"] == factory["total_production_count"]
+
+
+def test_the_backend_does_the_ranking(ask):
+    _, ai, app = ask(call(("get_worker_metrics", {}), ("get_workstation_metrics", {}),
+                          ("get_daily_metrics", {})), text("Fine."))
+    workers, stations, days = (
+        json.loads(content)["rankings_highest_first"] for _, content, _ in ai.results())
+    rows = sorted(app.get("/metrics/workers").json, key=lambda w: -w["units_per_hour"])
+    assert workers["units_per_hour"] == [
+        f"{w['name']} ({w['worker_id']}): {w['units_per_hour']}" for w in rows]
+    assert "(S" in stations["utilization_pct"][-1]
+    assert days["total_production_count"][0].startswith("20")
+
+
+def test_a_rate_without_any_time_behind_it_is_not_ranked():
+    rows = [{"worker_id": "W1", "name": "A", "active_time_min": 0, "idle_time_min": 0,
+             "utilization_pct": 0.0, "units_per_hour": 0.0},
+            {"worker_id": "W2", "name": "B", "active_time_min": 30, "idle_time_min": 30,
+             "utilization_pct": 50.0, "units_per_hour": 8.0}]
+    ranked = assistant.with_rankings(rows)["rankings_highest_first"]
+    assert ranked["utilization_pct"] == ["B (W2): 50.0"]
+    assert ranked["units_per_hour"] == ["B (W2): 8.0"]
+    assert ranked["idle_time_min"] == ["B (W2): 30", "A (W1): 0"]
 
 
 def test_thin_spaces_become_normal_ones(ask):
@@ -148,7 +171,7 @@ def test_thin_spaces_become_normal_ones(ask):
 
 def test_daily_figures_add_up_to_the_total(ask):
     r, ai, app = ask(call(("get_daily_metrics", {})), text("Three days."))
-    days = json.loads(ai.results()[0][1])
+    days = json.loads(ai.results()[0][1])["rows"]
     assert len(days) >= 3
     total = app.get("/metrics/factory").json["total_production_count"]
     assert sum(d["total_production_count"] for d in days) == total
