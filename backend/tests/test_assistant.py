@@ -124,6 +124,11 @@ def test_the_model_gets_the_same_figures_as_the_dashboard(ask):
     assert json.loads(results[1][1])["total_production_count"] == factory["total_production_count"]
 
 
+def test_thin_spaces_become_normal_ones(ask):
+    r, _, _ = ask(text("At\u202f24.31\u202funits/hr."))
+    assert r.json["answer"] == "At 24.31 units/hr."
+
+
 def test_daily_figures_add_up_to_the_total(ask):
     r, ai, app = ask(call(("get_daily_metrics", {})), text("Three days."))
     days = json.loads(ai.results()[0][1])

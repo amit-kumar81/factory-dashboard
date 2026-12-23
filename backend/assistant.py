@@ -5,6 +5,7 @@ read-only tools below, which call metrics.py, so its figures are the dashboard's
 """
 import json
 import logging
+import re
 from datetime import date, timezone
 
 import database as db
@@ -17,6 +18,8 @@ MAX_ROUNDS = 6  # model calls per question
 MAX_MESSAGES = 11  # 5 earlier exchanges plus the new question
 MAX_QUESTION_CHARS = 500
 MAX_REPLY_CHARS = 8000
+# Some models put these around numbers, and many fonts draw them with no visible width.
+THIN_SPACES = re.compile("[\u00a0\u2000-\u200a\u202f]")
 
 SYSTEM = """\
 You answer questions about a factory for its shift manager, inside a productivity dashboard.
@@ -155,7 +158,7 @@ def ask(model, engine, messages):
         tokens["input"] += reply.tokens_in
         tokens["output"] += reply.tokens_out
         if not reply.calls:
-            answer = reply.text.strip()
+            answer = THIN_SPACES.sub(" ", reply.text).strip()
             if not answer:
                 raise AssistantError("The assistant gave no answer. Try rephrasing the question.")
             return {"answer": answer, "tools": used, "tool_results": results, "tokens": tokens}
