@@ -493,6 +493,47 @@ tr:hover td {
   background: var(--surface2);
 }
 
+.thinking {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.75rem 0;
+}
+
+.thinking-icon {
+  font-size: 1.375rem;
+  line-height: 1;
+  color: var(--accent);
+  animation: thinking-spin 1.6s ease-in-out infinite;
+}
+
+/* A light band moves across the words. */
+.thinking-text {
+  background: linear-gradient(90deg, var(--text-muted) 35%, var(--text) 50%, var(--text-muted) 65%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: thinking-shimmer 1.8s linear infinite;
+}
+
+@keyframes thinking-spin {
+  50% { transform: rotate(180deg) scale(0.8); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes thinking-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thinking-icon,
+  .thinking-text {
+    animation: none;
+  }
+}
+
 .chat-source {
   margin-top: 0.5rem;
   font-family: var(--font-mono);
