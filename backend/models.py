@@ -1,33 +1,71 @@
-from dataclasses import dataclass, field
-from datetime import datetime
+import math
+from dataclasses import dataclass
+from datetime import datetime, timezone
 
-VALID_EVENT_TYPES = {"working", "idle", "absent", "product_count"}
+STATE_TYPES = {"working", "idle", "absent"}
+VALID_EVENT_TYPES = STATE_TYPES | {"product_count"}
+FIELDS = {"timestamp", "worker_id", "workstation_id", "event_type", "confidence", "count"}
+REQUIRED = {"timestamp", "worker_id", "workstation_id", "event_type"}
+MAX_COUNT = 100_000
+
+
+def parse_timestamp(value):
+    """Return an aware UTC datetime. A timestamp with no offset is read as UTC."""
+    if not isinstance(value, str):
+        raise ValueError("timestamp must be an ISO-8601 string")
+    try:
+        ts = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+        return ts.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        raise ValueError(f"Bad timestamp: {value}") from None
 
 
 @dataclass
 class EventIn:
-    timestamp: str
+    timestamp: datetime
     worker_id: str
     workstation_id: str
     event_type: str
     confidence: float = 1.0
     count: int = 0
 
-    def __post_init__(self):
-        try:
-            datetime.fromisoformat(self.timestamp.replace("Z", "+00:00"))
-        except ValueError:
-            raise ValueError(f"Bad timestamp: {self.timestamp}")
+    @classmethod
+    def from_json(cls, data):
+        """Validate one JSON object. Raises ValueError with a readable message."""
+        if not isinstance(data, dict):
+            raise ValueError("Each event must be a JSON object")
+        missing = REQUIRED - data.keys()
+        if missing:
+            raise ValueError(f"Missing fields: {', '.join(sorted(missing))}")
+        unknown = data.keys() - FIELDS
+        if unknown:
+            raise ValueError(f"Unknown fields: {', '.join(sorted(unknown))}")
 
-        if self.event_type not in VALID_EVENT_TYPES:
-            raise ValueError(f"Invalid event_type: {self.event_type}")
+        for key in ("worker_id", "workstation_id", "event_type"):
+            if not isinstance(data[key], str):
+                raise ValueError(f"{key} must be a string")
+        if data["event_type"] not in VALID_EVENT_TYPES:
+            raise ValueError(f"Invalid event_type: {data['event_type']}")
 
-        if not (0.0 <= float(self.confidence) <= 1.0):
+        confidence = data.get("confidence", 1.0)
+        if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
+            raise ValueError("confidence must be a number")
+        if not math.isfinite(confidence) or not 0 <= confidence <= 1:
             raise ValueError("confidence must be between 0 and 1")
 
-        if int(self.count) < 0:
-            raise ValueError("count must be >= 0")
+        count = data.get("count", 0)
+        if isinstance(count, bool) or not isinstance(count, int):
+            raise ValueError("count must be a whole number")
+        if not 0 <= count <= MAX_COUNT:
+            raise ValueError(f"count must be between 0 and {MAX_COUNT}")
 
-        # make sure types are right after dataclass init
-        self.confidence = float(self.confidence)
-        self.count = int(self.count)
+        return cls(
+            timestamp=parse_timestamp(data["timestamp"]),
+            worker_id=data["worker_id"],
+            workstation_id=data["workstation_id"],
+            event_type=data["event_type"],
+            confidence=float(confidence),
+            count=count,
+        )

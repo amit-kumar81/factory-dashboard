@@ -12,7 +12,7 @@ export default function App() {
   const [workers, setWorkers] = useState([]);
   const [stations, setStations] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [seeding, setSeeding] = useState(false);
+  const [error, setError] = useState(null);
   const [lastRefresh, setLastRefresh] = useState(null);
 
   const loadAll = useCallback(async () => {
@@ -27,8 +27,10 @@ export default function App() {
       setWorkers(w);
       setStations(s);
       setLastRefresh(new Date());
+      setError(null);
     } catch (err) {
       console.error("Failed to load data:", err);
+      setError("Could not reach the server. It may be waking up, which can take a minute.");
     } finally {
       setLoading(false);
     }
@@ -40,16 +42,6 @@ export default function App() {
     const timer = setInterval(loadAll, 30000);
     return () => clearInterval(timer);
   }, [loadAll]);
-
-  const handleReseed = async (days) => {
-    setSeeding(true);
-    try {
-      await api.reseed(days);
-      await loadAll();
-    } finally {
-      setSeeding(false);
-    }
-  };
 
   const tabs = [
     { id: "overview", label: "Factory Overview" },
@@ -78,9 +70,6 @@ export default function App() {
             <button className="btn-refresh" onClick={loadAll} disabled={loading}>
               {loading ? "↻ Loading…" : "↻ Refresh"}
             </button>
-            <button className="btn-seed" onClick={() => handleReseed(3)} disabled={seeding}>
-              {seeding ? "Seeding…" : "⊕ Reseed Data"}
-            </button>
           </div>
         </div>
         <nav className="tabs">
@@ -97,6 +86,7 @@ export default function App() {
       </header>
 
       <main className="main">
+        {error && <div className="feedback error" role="alert">{error}</div>}
         {tab === "overview" && (
           <FactoryOverview
             factory={factory}
@@ -112,7 +102,7 @@ export default function App() {
           <StationTable stations={stations} loading={loading} onRefresh={loadAll} />
         )}
         {tab === "ingest" && (
-          <IngestPanel onSuccess={loadAll} onReseed={handleReseed} />
+          <IngestPanel onSuccess={loadAll} />
         )}
       </main>
     </div>

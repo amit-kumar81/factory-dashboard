@@ -142,8 +142,8 @@ The camera sends *observations* (snapshots in time), not durations. So we have t
 
 #### Workstation-level numbers
 
-- **Occupancy time** = total time *any worker* was seen "working" at that station
-- **Utilization %** = how much of the station's total observed lifespan it was occupied
+- **Occupancy time** = total time at least one worker was seen "working" at that station. Two people working at once is counted once.
+- **Utilization %** = `time someone was working there ÷ time the station was observed × 100`. Gaps longer than 30 minutes, such as nights, are not counted as observed time.
 - **Throughput rate** = units produced at that station ÷ hours it was occupied
 
 #### Factory-level numbers
@@ -177,7 +177,7 @@ Same idea but for the 6 stations. Filter by name, ID, or station type. Shows occ
 
 #### Tab 4 — Event Ingestion
 This tab is for testing. It lets you:
-- Manually submit a fake event (pretend to be a camera)
+- Manually submit a fake event (pretend to be a camera). Changing data needs the API token.
 - Reseed the database — wipe all existing data and generate fresh fake data for X days of history
 
 The dashboard **auto-refreshes every 30 seconds** so it stays up to date without manual reload.
@@ -193,14 +193,18 @@ factory-dashboard/
 │   ├── main.py                  ← The "receptionist" — defines all the API addresses
 │   │                              (what URLs exist, what they do)
 │   │
-│   ├── database.py              ← The "setup crew" — creates the tables, fills them
-│   │                              with starter data when the app first runs
+│   ├── database.py              ← The "librarian" — defines the tables and does all
+│   │                              reading and writing
+│   │
+│   ├── seed.py                  ← The "simulator" — makes the sample data
 │   │
 │   ├── models.py                ← The "security guard" — checks that every incoming
 │   │                              event is properly formatted before it gets stored
 │   │
-│   ├── crud.py                  ← The "mathematician" — reads the raw events and
-│   │                              calculates all the productivity metrics
+│   ├── metrics.py               ← The "mathematician" — turns events into
+│   │                              all the productivity metrics
+│   │
+│   ├── tests/                   ← Automatic checks for the maths and the API
 │   │
 │   └── requirements.txt         ← Shopping list of Python libraries needed to run
 │
@@ -225,7 +229,7 @@ factory-dashboard/
 ## What Happens When You Run It
 
 1. You type `docker-compose up --build` in the terminal
-2. Docker builds the backend (Python + Flask) and frontend (React + nginx) containers
+2. Docker starts a Postgres database and builds the backend (Python + Flask) and frontend (React + nginx) containers
 3. The backend starts up → creates the database → fills it with 3 days of fake camera data (so the dashboard isn't empty on first load)
 4. You open `http://localhost:3000` in a browser
 5. The dashboard loads, calls the backend APIs, gets the metrics, and displays them
@@ -268,9 +272,9 @@ When the warning signs above appear, or on a fixed schedule (e.g. every month), 
 
 ### Q4 — What if the factory grows from 5 cameras to 100+ cameras or multiple factory sites?
 
-**5 cameras (now):** The current setup (SQLite database, single server) is totally fine.
+**5 cameras (now):** The current setup (one Postgres database, one server) is totally fine.
 
-**100+ cameras (one site):** The database needs to be upgraded (SQLite can't handle thousands of writes per second). You'd switch to PostgreSQL. You'd also add a "message queue" (like a holding room for events) so the cameras don't overwhelm the server during busy periods.
+**100+ cameras (one site):** Recalculating everything on each request gets too slow, so you'd store running totals. You'd also add a "message queue" (like a holding room for events) so the cameras don't overwhelm the server during busy periods.
 
 **Multiple factory sites:** Each factory gets its own database. A central dashboard pulls data from all sites and lets managers filter by factory. Data flows from each factory's local system up to a central cloud system.
 
