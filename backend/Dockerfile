@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.12-slim AS base
 
 WORKDIR /app
 
@@ -8,6 +8,18 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY *.py ./
 
 RUN useradd --create-home appuser
+
+
+# Used by docker compose only: the simulated cameras, the Kafka consumer and the load test.
+FROM base AS pipeline
+COPY requirements-kafka.txt .
+RUN pip install --no-cache-dir -r requirements-kafka.txt
+USER appuser
+CMD ["python", "kafka_consumer.py"]
+
+
+# The API. It stays last, because a plain "docker build" makes the last stage.
+FROM base AS api
 USER appuser
 
 ENV PORT=8000

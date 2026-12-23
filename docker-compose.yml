@@ -42,6 +42,59 @@ services:
       timeout: 5s
       retries: 5
 
+  # The Kafka pipeline is optional: docker compose --profile kafka up --build
+  kafka:
+    profiles: ["kafka"]
+    image: apache/kafka:4.4.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1   # there is only one broker
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  consumer:
+    profiles: ["kafka"]
+    build: &pipeline
+      context: ./backend
+      target: pipeline
+    environment:
+      DATABASE_URL: postgresql://factory:factory@db:5432/factory
+      REDIS_URL: redis://redis:6379/0
+      KAFKA_BOOTSTRAP: kafka:9092
+    restart: unless-stopped   # after a fault it continues from the last finished batch
+    depends_on:
+      kafka:
+        condition: service_healthy
+      backend:   # creates the tables
+        condition: service_healthy
+
+  cameras:
+    profiles: ["kafka"]
+    build: *pipeline
+    command: ["python", "kafka_cameras.py"]
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+    restart: unless-stopped
+    depends_on:
+      kafka:
+        condition: service_healthy
+
   frontend:
     build: ./frontend
     ports:
@@ -51,4 +104,5 @@ services:
         condition: service_healthy
 
 volumes:
+  kafka_data:
   pg_data:

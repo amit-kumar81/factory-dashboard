@@ -1,9 +1,10 @@
 # Factory Productivity Dashboard
 
 Turns point-in-time factory camera events into worker, station and factory productivity metrics.
-Flask, React, Postgres and Redis, with an AI assistant that answers questions from the same metrics.
+Flask, React, Postgres, Redis and Kafka, with an AI assistant that answers questions from the same metrics.
 
 **[Live demo](https://factory-dashboard-1.onrender.com)**. It is on a free host, so the first load can take about a minute.
+The Kafka pipeline is not part of the live demo. It runs in Docker only.
 
 > The data is simulated. This project has no camera or vision model; it is the system that would sit behind one.
 > It began as a take-home assessment and has been reworked since.
@@ -43,6 +44,8 @@ React dashboard ◀──────GET /metrics/*─────────�
 | `backend/live.py` | Tells open dashboards about new events, through Redis |
 | `backend/limits.py` | Request limits, shared through Redis |
 | `backend/database.py` | Tables and queries |
+| `backend/ingest.py` | Checks and stores events, for both the API and Kafka |
+| `backend/kafka_*.py` | Simulated cameras, consumer, load test and shared settings |
 | `backend/seed.py` | Generates the simulated events |
 
 ### Turning events into time
@@ -78,6 +81,57 @@ The dashboard used to ask for everything again every 30 seconds. Now it refreshe
 - **If Redis is down or not set up**, events are still stored without delay and the dashboard goes back to checking every 30 seconds.
 
 Redis also holds the counters for the assistant's limits, so all processes share them.
+
+### The Kafka pipeline
+
+The live demo takes events over HTTP. For many cameras, the same events can go through Kafka instead, so a slow or
+stopped database delays them but does not lose them. This part runs in Docker only:
+
+```bash
+docker compose --profile kafka up --build
+```
+
+Simulated cameras then send events every second or so, and the dashboard changes as they arrive.
+
+```
+cameras ──▶ camera-events (3 partitions) ──▶ consumers ──▶ Postgres ──▶ "changed"
+                                                 └──▶ camera-events-rejected
+```
+
+- **Nothing is lost.** A consumer tells Kafka that a batch is done only after the events are stored. If it dies first, the batch is read again.
+- **Nothing is counted twice.** The database's unique constraint ignores an event it already has, so reading a batch again is harmless.
+- **Bad events do not block good ones.** They go to `camera-events-rejected` with the reason and where they came from.
+- **More consumers share the work,** up to one per partition. Events are keyed by worker, so each worker's events stay in order.
+- **Same rules as the API.** Both use `ingest.py`.
+
+`kafka_loadtest.py` sends 111,000 messages (100,000 different events, 10,000 sent twice, 1,000 broken) and counts what arrives.
+Results on one laptop, with everything in Docker:
+
+| Run | Time until all were stored | Lost | Counted twice |
+|---|---|---|---|
+| 1 consumer | 28.9 s (3,837 messages/s) | 0 | 0 |
+| 3 consumers | 16.7 s (6,628 messages/s) | 0 | 0 |
+| 3 consumers, the busiest killed with 41,335 messages waiting | 27.0 s | 0 | 0 |
+| 3 consumers, database restarted halfway | 24.4 s | 0 | 0 |
+
+Three consumers are less than three times as fast because six workers do not divide evenly over the partitions: one gets half of the messages.
+
+To run it yourself, use a separate project, because it fills the database:
+
+```bash
+docker compose -p factory-load --profile kafka up -d --build --wait --scale consumer=3 backend kafka consumer
+docker compose -p factory-load --profile kafka run --rm consumer python kafka_loadtest.py
+docker compose -p factory-load --profile kafka down -v
+```
+
+To replay every event Kafka still holds, for example after fixing a rule that rejected good ones, stop the consumers, move them back to the start and start them again:
+
+```bash
+docker compose --profile kafka stop consumer
+docker compose --profile kafka exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 \
+  --group event-writer --topic camera-events --reset-offsets --to-earliest --execute
+docker compose --profile kafka start consumer
+```
 
 ### The assistant
 

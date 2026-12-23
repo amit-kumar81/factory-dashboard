@@ -11,10 +11,10 @@ from flask_cors import CORS
 
 import assistant
 import database as db
+import ingest
 import metrics
 from limits import MemoryLimiter, RedisLimiter
 from live import LiveUpdates, connect
-from models import EventIn
 from seed import reseed, seed_if_empty
 
 logging.basicConfig(level=logging.INFO)
@@ -74,23 +74,7 @@ def create_app(database_url=None, api_token=None, ai_client=None, redis_client=N
         return wrapped
 
     def store(items):
-        """Store the valid events. Returns (new event count, errors by position)."""
-        rows, errors = [], []
-        with engine.begin() as conn:
-            worker_ids = {w["worker_id"] for w in db.list_workers(conn)}
-            station_ids = {s["station_id"] for s in db.list_workstations(conn)}
-            for i, item in enumerate(items):
-                try:
-                    e = EventIn.from_json(item)
-                    if e.worker_id not in worker_ids:
-                        raise ValueError(f"Unknown worker_id: {e.worker_id}")
-                    if e.workstation_id not in station_ids:
-                        raise ValueError(f"Unknown workstation_id: {e.workstation_id}")
-                    rows.append(vars(e))
-                except ValueError as exc:
-                    errors.append({"index": i, "error": str(exc)})
-            inserted = db.insert_events(conn, rows)
-        # Only after the commit, so a browser that refreshes at once sees the new events.
+        inserted, errors = ingest.store(engine, items)
         if inserted and live:
             live.publish()
         return inserted, errors
