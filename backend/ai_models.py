@@ -39,7 +39,7 @@ class Reply:
     tokens_out: int = 0
 
 
-def _guard(sdk, service, request):
+def _guard(sdk, service, request, retry_bad_call=False):
     """Run a request and turn the SDK's errors into messages that are safe to show."""
     try:
         return request()
@@ -49,7 +49,10 @@ def _guard(sdk, service, request):
     except sdk.APIStatusError as exc:
         logger.error("%s returned %s: %s", service, exc.status_code, exc)
         # Groq answers 400 when its model writes a tool call that does not fit the schema.
+        # Its output varies from call to call, so it is worth one more try.
         failed_call = "tool_use_failed" in str(exc)
+        if failed_call and retry_bad_call:
+            return _guard(sdk, service, request)
         raise AssistantError(UNFINISHED if failed_call else UNAVAILABLE) from exc
     except sdk.APIConnectionError as exc:
         logger.error("Could not reach %s: %s", service, exc)
@@ -115,7 +118,7 @@ class GroqModel:
             messages=[{"role": "system", "content": system}, *messages],
             tools=[{"type": "function", "function": t} for t in tools],
             **effort,
-        ))
+        ), retry_bad_call=True)
         choice, u = response.choices[0], response.usage
         if choice.finish_reason not in ("stop", "tool_calls"):
             logger.error("Unexpected finish reason: %s", choice.finish_reason)
@@ -136,6 +139,7 @@ class GroqModel:
         except ValueError:
             args = None
         if isinstance(args, dict):
+            args = {key: value for key, value in args.items() if value is not None}
             return ToolCall(raw.id, raw.function.name, args)
         return ToolCall(raw.id, raw.function.name, {}, "The arguments must be a JSON object")
 

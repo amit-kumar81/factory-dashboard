@@ -63,9 +63,13 @@ class ScriptedGroq(ScriptedClaude):
     def handle(self, request):
         self.requests.append(json.loads(request.content))
         reply = self.replies.pop(0)
+        if reply == "bad call":
+            return self.bad_call()
         if isinstance(reply, int):
             return httpx.Response(reply, json={"error": {"message": "internal detail"}})
         stop_reason, content = reply
+        if not self.calls_fit_the_schema(content):
+            return self.bad_call()
         message = {"role": "assistant", "reasoning": "thinking",
                    "content": "".join(b["text"] for b in content if b["type"] == "text") or None}
         calls = [{"id": b["id"], "type": "function", "function": {
@@ -79,6 +83,19 @@ class ScriptedGroq(ScriptedClaude):
             "choices": [{"index": 0, "message": message, "logprobs": None,
                          "finish_reason": self.FINISH[stop_reason]}],
             "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}})
+
+    @staticmethod
+    def bad_call():
+        return httpx.Response(400, json={"error": {
+            "message": "internal detail", "code": "tool_use_failed"}})
+
+    def calls_fit_the_schema(self, content):
+        """Groq itself rejects a null argument unless the tool's schema allows null."""
+        tools = {t["function"]["name"]: t["function"] for t in self.requests[-1]["tools"]}
+        return all(
+            value is not None or "null" in tools[b["name"]]["parameters"]["properties"][key]["type"]
+            for b in content if b["type"] == "tool_use" and isinstance(b["input"], dict)
+            for key, value in b["input"].items())
 
     def results(self):
         return [(m["tool_call_id"], m["content"], m["content"].startswith("Error: "))
@@ -167,6 +184,26 @@ def test_unreadable_groq_arguments_are_reported_to_the_model(tmp_path, arguments
     app = create_app(f"sqlite:///{tmp_path / 'ai.db'}", ai_model=ai.model).test_client()
     assert app.post("/assistant/ask", json={"messages": [Q]}).status_code == 200
     assert ai.results()[0][2]
+
+
+def test_a_null_day_covers_all_the_data(tmp_path):
+    ai = ScriptedGroq(call(("get_factory_metrics", {"day": None})), text("2246 units."))
+    app = create_app(f"sqlite:///{tmp_path / 'ai.db'}", ai_model=ai.model).test_client()
+    r = app.post("/assistant/ask", json={"messages": [Q]})
+    assert r.json["tools"] == [{"name": "get_factory_metrics", "input": {}}]
+    total = app.get("/metrics/factory").json["total_production_count"]
+    assert json.loads(ai.results()[0][1])["total_production_count"] == total
+
+
+@pytest.mark.parametrize("replies,status", [
+    (["bad call", text("Fine.")], 200), (["bad call", "bad call"], 502),
+])
+def test_a_rejected_groq_call_is_tried_once_more(tmp_path, replies, status):
+    ai = ScriptedGroq(*replies)
+    app = create_app(f"sqlite:///{tmp_path / 'ai.db'}", ai_model=ai.model).test_client()
+    r = app.post("/assistant/ask", json={"messages": [Q]})
+    assert r.status_code == status and "internal detail" not in r.text
+    assert len(ai.requests) == 2
 
 
 def test_groq_gets_its_own_tool_call_back():
