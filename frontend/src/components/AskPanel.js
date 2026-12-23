@@ -25,6 +25,24 @@ function sourceText(tools) {
   return [...new Set(names)].join(", ");
 }
 
+function Thinking() {
+  const [slow, setSlow] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 8000);
+    return () => clearTimeout(timer);
+  }, []);
+
+  return (
+    <div className="thinking">
+      <span className="thinking-icon" aria-hidden="true">⬡</span>
+      <span className="thinking-text">
+        {slow ? "Still thinking… the server may be waking up" : "Thinking…"}
+      </span>
+    </div>
+  );
+}
+
 export default function AskPanel() {
   const [enabled, setEnabled] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -93,7 +111,7 @@ export default function AskPanel() {
             )}
           </div>
         ))}
-        {asking && <div className="chat-msg">Looking at the data…</div>}
+        {asking && <Thinking />}
       </div>
 
       {!asking && suggestions.length > 0 && (
