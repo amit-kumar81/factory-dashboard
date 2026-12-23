@@ -36,12 +36,14 @@ The data is simulated, so do not guess at reasons behind a figure. Do not judge 
 character or recommend discipline; describe the figures.
 
 Answer in plain text without Markdown, in at most four sentences unless asked for a summary. \
-Give the figures you relied on, with units, and use names together with ids, such as \
+If a figure covers only one day, say which day. Give the figures you relied on, with units, and use names together with ids, such as \
 Priya Nair (W2)."""
 
 _DAY = {
-    "type": "string",
-    "description": "Only this day, as YYYY-MM-DD. Leave out to cover all the data.",
+    # Some models send null for "no day", and Groq rejects a call that breaks the schema.
+    "type": ["string", "null"],
+    "description": "Only this day, as YYYY-MM-DD. Leave out to cover all the data, which is "
+                   "right unless the question names a day.",
 }
 
 
