@@ -4,6 +4,7 @@ import FactoryOverview from "./components/FactoryOverview";
 import WorkerTable from "./components/WorkerTable";
 import StationTable from "./components/StationTable";
 import IngestPanel from "./components/IngestPanel";
+import AskPanel from "./components/AskPanel";
 import "./App.css";
 
 export default function App() {
@@ -47,6 +48,7 @@ export default function App() {
     { id: "overview", label: "Factory Overview" },
     { id: "workers", label: "Workers" },
     { id: "stations", label: "Workstations" },
+    { id: "ask", label: "Ask the Factory" },
     { id: "ingest", label: "Event Ingestion" },
   ];
 
@@ -101,6 +103,10 @@ export default function App() {
         {tab === "stations" && (
           <StationTable stations={stations} loading={loading} onRefresh={loadAll} />
         )}
+        {/* Stays mounted, so the conversation survives a look at another tab. */}
+        <div hidden={tab !== "ask"}>
+          <AskPanel />
+        </div>
         {tab === "ingest" && (
           <IngestPanel onSuccess={loadAll} />
         )}

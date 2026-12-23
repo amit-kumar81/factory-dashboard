@@ -1,0 +1,113 @@
+import React, { useState, useEffect } from "react";
+import { api } from "../api";
+
+const SUGGESTIONS = [
+  "Who is producing the most units per hour?",
+  "Which workstation is used the least?",
+  "How did production change from day to day?",
+  "Write a short summary of the latest day.",
+];
+
+const SOURCES = {
+  get_factory_metrics: "factory totals",
+  get_worker_metrics: "worker metrics",
+  get_workstation_metrics: "workstation metrics",
+  get_daily_metrics: "daily totals",
+};
+
+const KEEP_MESSAGES = 10; // earlier messages sent along, so follow-up questions work
+
+function sourceText(tools) {
+  const names = tools.map(({ name, input }) => {
+    const label = SOURCES[name] || name;
+    return input.day ? `${label} for ${input.day}` : label;
+  });
+  return [...new Set(names)].join(", ");
+}
+
+export default function AskPanel() {
+  const [enabled, setEnabled] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [question, setQuestion] = useState("");
+  const [asking, setAsking] = useState(false);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    api.assistantStatus()
+      .then((s) => setEnabled(s.enabled))
+      .catch(() => setEnabled(true)); // server may be waking up; asking will show any error
+  }, []);
+
+  async function ask(text) {
+    const content = text.trim();
+    if (!content || asking) return;
+    const next = [...messages, { role: "user", content }];
+    setMessages(next);
+    setQuestion("");
+    setError(null);
+    setAsking(true);
+    try {
+      const sent = next.slice(-(KEEP_MESSAGES + 1)).map(({ role, content }) => ({ role, content }));
+      const reply = await api.ask(sent);
+      setMessages([...next, { role: "assistant", content: reply.answer, tools: reply.tools }]);
+    } catch (err) {
+      // Put the question back, so it can be sent again.
+      setMessages(messages);
+      setQuestion(content);
+      setError(err.message);
+    } finally {
+      setAsking(false);
+    }
+  }
+
+  if (enabled === false) {
+    return (
+      <div className="chat">
+        <div className="section-title">Ask the Factory</div>
+        <p>The assistant is not set up on this server. It needs an ANTHROPIC_API_KEY.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="chat">
+      <div className="section-title">Ask the Factory</div>
+
+      <div className="chat-log" aria-live="polite">
+        {messages.map((m, i) => (
+          <div key={i} className={`chat-msg ${m.role}`}>
+            {m.content}
+            {m.tools && m.tools.length > 0 && (
+              <div className="chat-source">Looked up: {sourceText(m.tools)}</div>
+            )}
+          </div>
+        ))}
+        {asking && <div className="chat-msg">Looking at the data…</div>}
+      </div>
+
+      {messages.length === 0 && (
+        <div className="chat-suggestions">
+          {SUGGESTIONS.map((s) => (
+            <button key={s} className="btn-refresh" onClick={() => ask(s)}>{s}</button>
+          ))}
+        </div>
+      )}
+
+      <form className="chat-form" onSubmit={(e) => { e.preventDefault(); ask(question); }}>
+        <input
+          className="form-input"
+          aria-label="Your question"
+          placeholder="Ask about workers, workstations or production"
+          maxLength={500}
+          value={question}
+          onChange={(e) => setQuestion(e.target.value)}
+        />
+        <button className="btn-primary" type="submit" disabled={asking || !question.trim()}>
+          Ask
+        </button>
+      </form>
+
+      {error && <div className="feedback error" role="alert">{error}</div>}
+    </div>
+  );
+}

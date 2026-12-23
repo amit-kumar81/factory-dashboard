@@ -12,6 +12,12 @@ from main import create_app  # noqa: E402
 TOKEN = "test-token"
 
 
+@pytest.fixture(autouse=True)
+def no_real_ai(monkeypatch):
+    """Tests must never call, or bill, the real AI service."""
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+
 @pytest.fixture
 def client(tmp_path):
     """A freshly seeded app. Set TEST_DATABASE_URL to run on Postgres.
