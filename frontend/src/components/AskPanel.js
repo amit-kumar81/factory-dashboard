@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { api } from "../api";
 
 const SUGGESTIONS = [
@@ -31,6 +31,15 @@ export default function AskPanel() {
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState(null);
+  const log = useRef(null);
+
+  // A used suggestion disappears along with the focus. Without this, someone on a keyboard or
+  // a TV remote would start again from the top of the page.
+  useEffect(() => {
+    if (messages.length && document.activeElement === document.body) {
+      log.current.focus({ preventScroll: true });
+    }
+  }, [messages, asking]);
 
   useEffect(() => {
     api.assistantStatus()
@@ -75,7 +84,7 @@ export default function AskPanel() {
     <div className="chat">
       <div className="section-title">Ask the Factory</div>
 
-      <div className="chat-log" aria-live="polite">
+      <div className="chat-log" aria-live="polite" ref={log} tabIndex={-1}>
         {messages.map((m, i) => (
           <div key={i} className={`chat-msg ${m.role}`}>
             {m.content}
@@ -99,7 +108,7 @@ export default function AskPanel() {
         <input
           className="form-input"
           aria-label="Your question"
-          placeholder={messages.length ? "Ask a follow-up or something new" : "Ask about workers, workstations or production"}
+          placeholder={messages.length ? "Ask a follow-up" : "Ask about workers, workstations or production"}
           maxLength={500}
           value={question}
           onChange={(e) => setQuestion(e.target.value)}

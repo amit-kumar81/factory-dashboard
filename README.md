@@ -202,6 +202,11 @@ Tests use SQLite and a fake Redis by default. Set `TEST_DATABASE_URL` and `TEST_
 **Both are wiped on every run.**
 CI runs both.
 
+### Screen sizes
+
+The layout is checked from a 320 px phone to a 4K TV. On phones, table rows become cards. On large screens, text and
+charts scale up. Everything can be reached with a keyboard or a TV remote's arrow keys.
+
 ## Known limits
 
 - Metrics are recalculated from every event on each request. That is simple and always current, but it slows down as events grow. The next step would be date filters or stored running totals.

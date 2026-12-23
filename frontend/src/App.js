@@ -80,12 +80,17 @@ export default function App() {
             </button>
           </div>
         </div>
-        <nav className="tabs">
+        <nav className="tabs" aria-label="Sections">
           {tabs.map((t) => (
             <button
               key={t.id}
               className={`tab ${tab === t.id ? "active" : ""}`}
-              onClick={() => setTab(t.id)}
+              aria-current={tab === t.id ? "page" : undefined}
+              onClick={(e) => {
+                setTab(t.id);
+                // On a phone the tabs scroll sideways; bring the chosen one fully into view.
+                e.currentTarget.scrollIntoView({ block: "nearest", inline: "center" });
+              }}
             >
               {t.label}
             </button>

@@ -22,10 +22,10 @@ function utilizationColor(pct) {
   return "badge-red";
 }
 
-function ProgressBar({ value }) {
+function ProgressBar({ value, color }) {
   return (
     <div className="progress-bar">
-      <div className="progress-fill" style={{ width: `${Math.min(value, 100)}%` }} />
+      <div className={`progress-fill ${color}`} style={{ width: `${Math.min(value, 100)}%` }} />
     </div>
   );
 }
@@ -36,7 +36,13 @@ const tooltipStyle = {
   borderRadius: 4,
   color: "#e2e8f0",
   fontFamily: "Space Mono, monospace",
-  fontSize: 12,
+  fontSize: "0.75rem",
+};
+
+const axisProps = {
+  tick: { fill: "#8a95a8", fontFamily: "Space Mono", fontSize: "0.6875rem" },
+  axisLine: false,
+  tickLine: false,
 };
 
 export default function FactoryOverview({ factory, workers, stations, now, loading }) {
@@ -44,6 +50,9 @@ export default function FactoryOverview({ factory, workers, stations, now, loadi
     return <div className="loading">LOADING DATA…</div>;
   }
   if (!factory) return null;
+
+  // The charts take pixels, so scale them with the text (see the large screens in App.css).
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
 
   const workerChart = workers.map((w) => ({
     name: w.name.split(" ")[0],
@@ -110,41 +119,24 @@ export default function FactoryOverview({ factory, workers, stations, now, loadi
       <div className="charts-row">
         <div className="chart-card">
           <div className="chart-title">Worker Utilization %</div>
-          <ResponsiveContainer width="100%" height={220}>
+          <ResponsiveContainer width="100%" height={13.75 * rem}>
             <BarChart data={workerChart} margin={{ left: -20 }}>
-              <XAxis
-                dataKey="name"
-                tick={{ fill: "#6b7689", fontFamily: "Space Mono", fontSize: 11 }}
-                axisLine={false}
-                tickLine={false}
-              />
-              <YAxis
-                tick={{ fill: "#6b7689", fontFamily: "Space Mono", fontSize: 11 }}
-                axisLine={false}
-                tickLine={false}
-              />
-              <Tooltip contentStyle={tooltipStyle} />
+              <XAxis dataKey="name" interval={0} {...axisProps} />
+              <YAxis {...axisProps} />
+              <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "#191d24" }} />
               <Bar dataKey="utilization" fill="#f0c040" radius={[3, 3, 0, 0]} name="Utilization %" />
             </BarChart>
           </ResponsiveContainer>
         </div>
         <div className="chart-card">
           <div className="chart-title">Units Produced per Workstation</div>
-          <ResponsiveContainer width="100%" height={220}>
-            <BarChart data={stationChart} margin={{ left: -20 }}>
-              <XAxis
-                dataKey="name"
-                tick={{ fill: "#6b7689", fontFamily: "Space Mono", fontSize: 10 }}
-                axisLine={false}
-                tickLine={false}
-              />
-              <YAxis
-                tick={{ fill: "#6b7689", fontFamily: "Space Mono", fontSize: 11 }}
-                axisLine={false}
-                tickLine={false}
-              />
-              <Tooltip contentStyle={tooltipStyle} />
-              <Bar dataKey="units" fill="#3dd68c" radius={[3, 3, 0, 0]} name="Units" />
+          <ResponsiveContainer width="100%" height={13.75 * rem}>
+            {/* Sideways bars leave room for the station names on a phone. */}
+            <BarChart data={stationChart} layout="vertical" margin={{ right: 16 }}>
+              <XAxis type="number" {...axisProps} />
+              <YAxis type="category" dataKey="name" interval={0} width={7.5 * rem} {...axisProps} />
+              <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "#191d24" }} />
+              <Bar dataKey="units" fill="#3dd68c" radius={[0, 3, 3, 0]} name="Units" />
             </BarChart>
           </ResponsiveContainer>
         </div>
@@ -167,18 +159,21 @@ export default function FactoryOverview({ factory, workers, stations, now, loadi
           <tbody>
             {workers.map((w) => (
               <tr key={w.worker_id}>
-                <td><span className="mono">{w.worker_id}</span></td>
-                <td>{w.name}</td>
-                <td className="mono">{fmt(w.active_time_min)}</td>
-                <td className="mono">{fmt(w.idle_time_min)}</td>
-                <td>
+                <td data-label="ID"><span className="mono">{w.worker_id}</span></td>
+                <td data-label="Name">{w.name}</td>
+                <td data-label="Active (min)" className="mono">{fmt(w.active_time_min)}</td>
+                <td data-label="Idle (min)" className="mono">{fmt(w.idle_time_min)}</td>
+                <td data-label="Utilization">
                   <span className={`badge ${utilizationColor(w.utilization_pct)}`}>
                     {w.utilization_pct}%
                   </span>
-                  <ProgressBar value={w.utilization_pct} />
+                  <ProgressBar
+                    value={w.utilization_pct}
+                    color={utilizationColor(w.utilization_pct).replace("badge-", "")}
+                  />
                 </td>
-                <td className="mono">{fmt(w.total_units_produced)}</td>
-                <td className="mono">{w.units_per_hour}</td>
+                <td data-label="Units" className="mono">{fmt(w.total_units_produced)}</td>
+                <td data-label="Units/hr" className="mono">{w.units_per_hour}</td>
               </tr>
             ))}
           </tbody>
