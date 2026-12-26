@@ -1,3 +1,4 @@
+agenttrace-kit @ https://github.com/amit-kumar81/agenttrace/archive/15470c7ec7044c2bb849088eb51fe17ddb30f1a2.zip#subdirectory=sdk
 anthropic==2.25.0
 flask==3.0.3
 flask-cors==4.0.1

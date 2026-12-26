@@ -48,6 +48,7 @@ def create_app(database_url=None, api_token=None, ai_model=None, redis_client=No
         logger.warning("API_TOKEN is not set, so writes are turned off")
 
     ai_model = ai_model or ai_models.from_environment()
+    recorded = assistant.start_recording()
     questions_per_day = int(os.getenv("QUESTIONS_PER_DAY") or QUESTIONS_PER_DAY)
 
     if redis_client is None and os.getenv("REDIS_URL"):
@@ -172,7 +173,7 @@ def create_app(database_url=None, api_token=None, ai_model=None, redis_client=No
 
     @app.get("/assistant")
     def assistant_status():
-        return jsonify({"enabled": ai_model is not None})
+        return jsonify({"enabled": ai_model is not None, "recorded": recorded})
 
     @app.post("/assistant/ask")
     def ask_assistant():

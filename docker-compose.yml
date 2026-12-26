@@ -31,6 +31,8 @@ services:
       GROQ_API_KEY: ${GROQ_API_KEY:-}             # optional, for the assistant
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}   # or this one
       ASSISTANT_MODEL: ${ASSISTANT_MODEL:-}
+      AGENTTRACE_KEY: ${AGENTTRACE_KEY:-}         # optional, records the assistant's answers
+      AGENTTRACE_URL: ${AGENTTRACE_URL:-}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:

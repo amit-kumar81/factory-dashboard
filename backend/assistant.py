@@ -5,8 +5,11 @@ read-only tools below, which call metrics.py, so its figures are the dashboard's
 """
 import json
 import logging
+import os
 import re
 from datetime import date, timezone
+
+import agenttrace
 
 import database as db
 import metrics
@@ -18,6 +21,7 @@ MAX_ROUNDS = 6  # model calls per question
 MAX_MESSAGES = 11  # 5 earlier exchanges plus the new question
 MAX_QUESTION_CHARS = 500
 MAX_REPLY_CHARS = 8000
+AGENTTRACE_URL = "https://agenttrace-th7j.onrender.com"
 # Some models put these around numbers, and many fonts draw them with no visible width.
 THIN_SPACES = re.compile("[\u00a0\u2000-\u200a\u202f]")
 
@@ -172,18 +176,42 @@ def _run_call(engine, call):
     """Returns the text for the model and whether the call failed."""
     if call.error:
         return call.error, True
-    try:
-        with engine.connect() as conn:
-            output = run_tool(conn, call.name, call.input)
-        if isinstance(output, list):
-            output = with_rankings(output)
-        return json.dumps(output, default=str), False
-    except ValueError as exc:
-        return str(exc), True
+
+    def tool(args):
+        try:
+            with engine.connect() as conn:
+                output = run_tool(conn, call.name, args)
+        except ValueError as exc:
+            return {"error": str(exc)}
+        return with_rankings(output) if isinstance(output, list) else output
+
+    tool.__name__ = call.name  # the name AgentTrace records
+    output = agenttrace.tool(tool)(call.input)
+    if "error" in output:
+        return output["error"], True
+    return json.dumps(output, default=str), False
+
+
+def start_recording():
+    """Send questions and answers to AgentTrace, if its key is set. Returns whether it is."""
+    key = os.getenv("AGENTTRACE_KEY")
+    if key:
+        agenttrace.init(api_key=key, url=os.getenv("AGENTTRACE_URL") or AGENTTRACE_URL)
+    return bool(key)
 
 
 def ask(model, engine, messages):
     """Answer the last message. Returns the answer, the tools used and the tokens spent."""
+    # A follow-up only makes sense with what came before it, so record the whole conversation.
+    question = messages if len(messages) > 1 else messages[0]["content"]
+    # Recording happens in the background and does nothing when it is not set up.
+    with agenttrace.trace("factory-assistant", question) as run:
+        reply = _answer(model, engine, messages)
+        run.answer = reply["answer"]
+        return reply
+
+
+def _answer(model, engine, messages):
     messages = list(messages)
     system = f"{SYSTEM}\n\nToday is {db.utc_now().date()}."
     used, results = [], []
