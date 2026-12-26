@@ -314,7 +314,7 @@ def test_limit_starts_again_in_the_next_window():
 
 
 def test_without_a_key_the_rest_of_the_app_still_works(client):
-    assert client.get("/assistant").json == {"enabled": False}
+    assert client.get("/assistant").json == {"enabled": False, "recorded": False}
     assert client.post("/assistant/ask", json={"messages": [Q]}).status_code == 503
     assert client.get("/metrics/factory").status_code == 200
 

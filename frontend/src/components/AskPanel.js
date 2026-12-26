@@ -45,6 +45,7 @@ function Thinking() {
 
 export default function AskPanel() {
   const [enabled, setEnabled] = useState(null);
+  const [recorded, setRecorded] = useState(false);
   const [messages, setMessages] = useState([]);
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
@@ -61,7 +62,10 @@ export default function AskPanel() {
 
   useEffect(() => {
     api.assistantStatus()
-      .then((s) => setEnabled(s.enabled))
+      .then((s) => {
+        setEnabled(s.enabled);
+        setRecorded(s.recorded);
+      })
       .catch(() => setEnabled(true)); // server may be waking up; asking will show any error
   }, []);
 
@@ -137,6 +141,11 @@ export default function AskPanel() {
       </form>
 
       {error && <div className="feedback error" role="alert">{error}</div>}
+      {recorded && (
+        <p className="chat-note">
+          Questions and answers are recorded to find mistakes, so please leave out personal details.
+        </p>
+      )}
     </div>
   );
 }

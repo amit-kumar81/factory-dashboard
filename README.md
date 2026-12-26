@@ -148,6 +148,22 @@ pick the right numbers and explain them.
 `backend/evals/ask_eval.py` asks 19 questions whose right answers come from `metrics.py`. It checks that each answer is
 correct and that every number in it was really looked up. It calls the real AI service, so CI does not run it.
 
+#### Recording answers with AgentTrace
+
+[AgentTrace](https://github.com/amit-kumar81/agenttrace) is a separate project of mine that records what an AI agent did
+and turns its mistakes into tests. With `AGENTTRACE_KEY` set, each question, the data looked up and the answer are sent
+there, and the tab tells visitors so. Sending happens in the background. If AgentTrace is slow or down, the assistant
+still answers and only the recording is lost.
+
+To replay the tests saved on the AgentTrace website, with the real AI model but the saved data:
+
+```bash
+cd backend
+python evals/replay_tests.py   # needs AGENTTRACE_KEY and an AI key
+```
+
+A replay also fails if the model looks up something the saved run did not, because there is no saved data for it.
+
 ## API
 
 Reading is public. Writing needs an `X-API-Token` header that matches the server's `API_TOKEN`.
@@ -180,6 +196,8 @@ curl -X POST http://localhost:8000/events \
 | `API_TOKEN` | backend | Secret for writes. If it is not set, writes are turned off. |
 | `GROQ_API_KEY` or `ANTHROPIC_API_KEY` | backend | Turns the assistant on. Keep it on the server only. Claude is used if both are set. |
 | `ASSISTANT_MODEL` | backend | Model for the assistant. Default `openai/gpt-oss-120b` on Groq and `claude-haiku-5-5` on Claude. |
+| `AGENTTRACE_KEY` | backend | An AgentTrace project key. Turns on recording of the assistant's answers. Optional. |
+| `AGENTTRACE_URL` | backend | The AgentTrace server. Default `https://agenttrace-th7j.onrender.com`. |
 | `QUESTIONS_PER_DAY` | backend | Most questions answered per day. Default 200. Without Redis, each server process counts separately. |
 | `REACT_APP_API_URL` | frontend build | Backend address when the two are hosted separately |
 

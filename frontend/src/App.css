@@ -534,6 +534,12 @@ tr:hover td {
   }
 }
 
+.chat-note {
+  margin-top: 0.75rem;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
 .chat-source {
   margin-top: 0.5rem;
   font-family: var(--font-mono);
