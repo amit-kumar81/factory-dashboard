@@ -3,7 +3,7 @@
 Turns point-in-time factory camera events into worker, station and factory productivity metrics.
 Flask, React, Postgres, Redis and Kafka, with an AI assistant that answers questions from the same metrics.
 
-**[Live demo](https://factory-dashboard-1.onrender.com)**. It is on a free host, so the first load can take about a minute.
+**[Live demo](https://factory-dashboard.devs.dev)**. It is on a free host, so the first load can take about a minute.
 The Kafka pipeline is not part of the live demo. It runs in Docker only.
 
 > The data is simulated. This project has no camera or vision model; it is the system that would sit behind one.
